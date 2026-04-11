@@ -1,0 +1,87 @@
+//------------------------------------------------------------------------------
+//  此代码版权声明为全文件覆盖，如有原作者特别声明，会在下方手动补充
+//  此代码版权（除特别声明外的代码）归作者本人Diego所有
+//  源代码使用协议遵循本仓库的开源协议及附加协议
+//  Gitee源代码仓库：https://gitee.com/diego2098/ThingsGateway
+//  Github源代码仓库：https://github.com/kimdiego2098/ThingsGateway
+//  使用文档：https://thingsgateway.cn/
+//  QQ群：605534569
+//------------------------------------------------------------------------------
+
+namespace TUtility.Excel;
+
+/// <summary>
+/// Excel 写入器接口，提供流式写入 Excel 文件的功能
+/// </summary>
+public interface IExcelWriter : IDisposable
+{
+    /// <summary>
+    /// 写入实体列表到指定的 Sheet
+    /// </summary>
+    /// <typeparam name="T">实体类型</typeparam>
+    /// <param name="data">实体数据列表</param>
+    /// <param name="sheetName">Sheet 名称，默认为 "Sheet1"</param>
+    /// <param name="printHeader">是否写入列头，默认为 true</param>
+    /// <param name="cancellationToken">取消令牌</param>
+    void WriteSheet<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T>(IEnumerable<T> data, string sheetName = "Sheet1", bool printHeader = true, CancellationToken cancellationToken = default) where T : class;
+
+    /// <summary>
+    /// 异步写入实体列表到指定的 Sheet
+    /// </summary>
+    /// <typeparam name="T">实体类型</typeparam>
+    /// <param name="data">实体数据列表</param>
+    /// <param name="sheetName">Sheet 名称，默认为 "Sheet1"</param>
+    /// <param name="printHeader">是否写入列头，默认为 true</param>
+    /// <param name="cancellationToken">取消令牌</param>
+    /// <returns>表示异步操作的任务</returns>
+    ValueTask WriteSheetAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T>(IEnumerable<T> data, string sheetName = "Sheet1", bool printHeader = true, CancellationToken cancellationToken = default) where T : class;
+
+    /// <summary>
+    /// 写入字典列表到指定的 Sheet
+    /// </summary>
+    /// <param name="data">字典数据列表，键为列名，值为单元格值</param>
+    /// <param name="sheetName">Sheet 名称，默认为 "Sheet1"</param>
+    /// <param name="printHeader">是否写入列头，默认为 true</param>
+    /// <param name="cancellationToken">取消令牌</param>
+    void WriteSheet(IEnumerable<IDictionary<string, object?>> data, string sheetName = "Sheet1", bool printHeader = true, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// 异步写入字典列表到指定的 Sheet
+    /// </summary>
+    /// <param name="data">字典数据列表，键为列名，值为单元格值</param>
+    /// <param name="sheetName">Sheet 名称，默认为 "Sheet1"</param>
+    /// <param name="printHeader">是否写入列头，默认为 true</param>
+    /// <param name="cancellationToken">取消令牌</param>
+    /// <returns>表示异步操作的任务</returns>
+    ValueTask WriteSheetAsync(IEnumerable<IDictionary<string, object?>> data, string sheetName = "Sheet1", bool printHeader = true, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// 写入多列数据到指定的 Sheet（无实体场景）
+    /// </summary>
+    /// <param name="columns">列定义，键为列名，值为数据列表</param>
+    /// <param name="sheetName">Sheet 名称，默认为 "Sheet1"</param>
+    /// <param name="printHeader">是否写入列头，默认为 true</param>
+    /// <param name="cancellationToken">取消令牌</param>
+    void WriteSheet(IDictionary<string, IEnumerable<object?>> columns, string sheetName = "Sheet1", bool printHeader = true, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// 异步写入多列数据到指定的 Sheet（无实体场景）
+    /// </summary>
+    /// <param name="columns">列定义，键为列名，值为数据列表</param>
+    /// <param name="sheetName">Sheet 名称，默认为 "Sheet1"</param>
+    /// <param name="printHeader">是否写入列头，默认为 true</param>
+    /// <param name="cancellationToken">取消令牌</param>
+    /// <returns>表示异步操作的任务</returns>
+    ValueTask WriteSheetAsync(IDictionary<string, IEnumerable<object?>> columns, string sheetName = "Sheet1", bool printHeader = true, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// 完成写入并关闭文件
+    /// </summary>
+    void Complete();
+
+    /// <summary>
+    /// 异步完成写入并关闭文件
+    /// </summary>
+    /// <returns>表示异步操作的任务</returns>
+    ValueTask CompleteAsync();
+}

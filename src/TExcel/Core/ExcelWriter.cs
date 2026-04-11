@@ -1,0 +1,1245 @@
+//------------------------------------------------------------------------------
+//  此代码版权声明为全文件覆盖，如有原作者特别声明，会在下方手动补充
+//  此代码版权（除特别声明外的代码）归作者本人Diego所有
+//  源代码使用协议遵循本仓库的开源协议及附加协议
+//  Gitee源代码仓库：https://gitee.com/diego2098/ThingsGateway
+//  Github源代码仓库：https://github.com/kimdiego2098/ThingsGateway
+//  使用文档：https://thingsgateway.cn/
+//  QQ群：605534569
+//------------------------------------------------------------------------------
+#pragma warning disable CA1849
+
+using System.Buffers;
+using System.Globalization;
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using System.Text;
+using TUtility.Excel.Internal;
+using TUtility.Extension;
+
+namespace TUtility.Excel;
+
+/// <summary>
+/// Excel 文件写入器，用于将数据写入 OpenXML 格式的 Excel 文件（.xlsx）
+/// </summary>
+/// <remarks>
+/// 该类实现了 IExcelWriter 接口，支持将强类型数据、字典数据或列集合写入 Excel 工作表。
+/// 内部使用 ZipArchive 构建 Excel 文件结构，支持同步和异步写入操作。
+/// </remarks>
+public sealed class ExcelWriter : IExcelWriter
+{
+    /// <summary>
+    /// 缓冲区大小（64KB）
+    /// </summary>
+    private const int BufferSize = 65536;
+
+    /// <summary>
+    /// 行批处理大小，每处理指定行数后刷新缓冲区
+    /// </summary>
+    private const int RowBatchSize = 1000;
+
+    /// <summary>
+    /// 输出流
+    /// </summary>
+    private readonly Stream _stream;
+
+    /// <summary>
+    /// 是否在释放时保持流打开
+    /// </summary>
+    private readonly bool _leaveOpen;
+
+    /// <summary>
+    /// 共享字符串表，用于存储 Excel 中的字符串值以减少文件大小
+    /// </summary>
+    private readonly SharedStringsTable _sharedStrings = new();
+
+    /// <summary>
+    /// 工作表信息列表
+    /// </summary>
+    private readonly List<SheetInfo> _sheets = [];
+
+    /// <summary>
+    /// 工作表文件名列表
+    /// </summary>
+    private readonly List<string> _sheetFiles = [];
+
+    /// <summary>
+    /// Zip 归档实例
+    /// </summary>
+    private ZipArchive? _zipArchive;
+
+    /// <summary>
+    /// 是否已完成写入
+    /// </summary>
+    private bool _completed;
+
+    /// <summary>
+    /// 是否已释放资源
+    /// </summary>
+    private bool _disposed;
+
+    /// <summary>
+    /// 初始化 ExcelWriter 实例
+    /// </summary>
+    /// <param name="stream">输出流，Excel 内容将写入此流</param>
+    /// <param name="leaveOpen">是否在释放时保持流打开，默认为 false</param>
+    /// <exception cref="ArgumentNullException">stream 为 null 时抛出</exception>
+    public ExcelWriter(Stream stream, bool leaveOpen = false)
+    {
+        _stream = stream ?? throw new ArgumentNullException(nameof(stream));
+        _leaveOpen = leaveOpen;
+        _zipArchive = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen, Encoding.UTF8);
+    }
+
+    /// <summary>
+    /// 初始化 ExcelWriter 实例
+    /// </summary>
+    /// <param name="filePath">Excel 文件路径</param>
+    /// <exception cref="ArgumentNullException">filePath 为 null 或空字符串时抛出</exception>
+    public ExcelWriter(string filePath)
+    {
+        if (string.IsNullOrEmpty(filePath))
+            throw new ArgumentNullException(nameof(filePath));
+
+        var directory = Path.GetDirectoryName(filePath);
+        if (!string.IsNullOrEmpty(directory) && !Directory.Exists(directory))
+            Directory.CreateDirectory(directory);
+
+        _stream = new FileStream(filePath, FileMode.Create, FileAccess.Write, FileShare.None, BufferSize);
+        _leaveOpen = false;
+        _zipArchive = new ZipArchive(_stream, ZipArchiveMode.Create, true, Encoding.UTF8);
+    }
+
+    /// <summary>
+    /// 将强类型数据集合写入 Excel 工作表
+    /// </summary>
+    /// <typeparam name="T">数据类型，必须为引用类型</typeparam>
+    /// <param name="data">要写入的数据集合</param>
+    /// <param name="sheetName">工作表名称，默认为 "Sheet1"</param>
+    /// <param name="printHeader">是否写入列标题行，默认为 true</param>
+    /// <param name="cancellationToken">取消令牌</param>
+    /// <exception cref="ObjectDisposedException">写入器已释放时抛出</exception>
+    /// <exception cref="InvalidOperationException">写入器已完成时抛出</exception>
+    /// <exception cref="ArgumentNullException">data 为 null 时抛出</exception>
+    /// <remarks>
+    /// 如果 T 类型实现了 IDictionary&lt;string, object?&gt; 接口，将自动调用字典写入方法。
+    /// 列信息通过反射获取，支持 ExcelColumnAttribute 特性自定义列名和顺序。
+    /// </remarks>
+    public void WriteSheet<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T>(IEnumerable<T> data, string sheetName = "Sheet1", bool printHeader = true, CancellationToken cancellationToken = default) where T : class
+    {
+        ObjectDisposedException.ThrowIf(_disposed, nameof(ExcelWriter));
+        ThrowIfCompleted();
+
+        ArgumentNullException.ThrowIfNull(data);
+
+        if (typeof(T) == typeof(IDictionary<string, object?>) || typeof(IDictionary<string, object?>).IsAssignableFrom(typeof(T)))
+        {
+            var dictData = data.Cast<IDictionary<string, object?>>();
+            WriteSheet(dictData, sheetName, printHeader, cancellationToken);
+            return;
+        }
+
+        var columns = GetColumns<T>();
+        var sheetIndex = _sheets.Count;
+        var sheetFileName = $"sheet{sheetIndex + 1}.xml";
+
+        _sheets.Add(new SheetInfo(sheetName, sheetIndex));
+        _sheetFiles.Add(sheetFileName);
+
+        WriteSheetInternal(data, columns, sheetFileName, printHeader, cancellationToken);
+    }
+
+    /// <summary>
+    /// 异步将强类型数据集合写入 Excel 工作表
+    /// </summary>
+    /// <typeparam name="T">数据类型，必须为引用类型</typeparam>
+    /// <param name="data">要写入的数据集合</param>
+    /// <param name="sheetName">工作表名称，默认为 "Sheet1"</param>
+    /// <param name="printHeader">是否写入列标题行，默认为 true</param>
+    /// <param name="cancellationToken">取消令牌</param>
+    /// <returns>表示异步操作的任务</returns>
+    /// <exception cref="ObjectDisposedException">写入器已释放时抛出</exception>
+    /// <exception cref="InvalidOperationException">写入器已完成时抛出</exception>
+    public async ValueTask WriteSheetAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T>(IEnumerable<T> data, string sheetName = "Sheet1", bool printHeader = true, CancellationToken cancellationToken = default) where T : class
+    {
+        ObjectDisposedException.ThrowIf(_disposed, nameof(ExcelWriter));
+        ThrowIfCompleted();
+
+        if (typeof(T) == typeof(IDictionary<string, object?>) || typeof(IDictionary<string, object?>).IsAssignableFrom(typeof(T)))
+        {
+            var dictData = data.Cast<IDictionary<string, object?>>();
+            await WriteSheetAsync(dictData, sheetName, printHeader, cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
+        var columns = GetColumns<T>();
+        var sheetIndex = _sheets.Count;
+        var sheetFileName = $"sheet{sheetIndex + 1}.xml";
+
+        _sheets.Add(new SheetInfo(sheetName, sheetIndex));
+        _sheetFiles.Add(sheetFileName);
+
+        await WriteSheetInternalAsync(data, columns, sheetFileName, printHeader, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// 将字典数据集合写入 Excel 工作表
+    /// </summary>
+    /// <param name="data">要写入的字典数据集合，每个字典代表一行数据</param>
+    /// <param name="sheetName">工作表名称，默认为 "Sheet1"</param>
+    /// <param name="printHeader">是否写入列标题行，默认为 true</param>
+    /// <param name="cancellationToken">取消令牌</param>
+    /// <exception cref="ObjectDisposedException">写入器已释放时抛出</exception>
+    /// <exception cref="InvalidOperationException">写入器已完成时抛出</exception>
+    /// <remarks>
+    /// 列名从第一个字典的键中获取，后续行的键应与第一行保持一致。
+    /// </remarks>
+    public void WriteSheet(IEnumerable<IDictionary<string, object?>> data, string sheetName = "Sheet1", bool printHeader = true, CancellationToken cancellationToken = default)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, nameof(ExcelWriter));
+        ThrowIfCompleted();
+
+        var sheetIndex = _sheets.Count;
+        var sheetFileName = $"sheet{sheetIndex + 1}.xml";
+
+        _sheets.Add(new SheetInfo(sheetName, sheetIndex));
+        _sheetFiles.Add(sheetFileName);
+
+        WriteDictionarySheetInternal(data, sheetFileName, printHeader, cancellationToken);
+    }
+
+    /// <summary>
+    /// 异步将字典数据集合写入 Excel 工作表
+    /// </summary>
+    /// <param name="data">要写入的字典数据集合，每个字典代表一行数据</param>
+    /// <param name="sheetName">工作表名称，默认为 "Sheet1"</param>
+    /// <param name="printHeader">是否写入列标题行，默认为 true</param>
+    /// <param name="cancellationToken">取消令牌</param>
+    /// <returns>表示异步操作的任务</returns>
+    /// <exception cref="ObjectDisposedException">写入器已释放时抛出</exception>
+    /// <exception cref="InvalidOperationException">写入器已完成时抛出</exception>
+    public async ValueTask WriteSheetAsync(IEnumerable<IDictionary<string, object?>> data, string sheetName = "Sheet1", bool printHeader = true, CancellationToken cancellationToken = default)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, nameof(ExcelWriter));
+        ThrowIfCompleted();
+
+        var sheetIndex = _sheets.Count;
+        var sheetFileName = $"sheet{sheetIndex + 1}.xml";
+
+        _sheets.Add(new SheetInfo(sheetName, sheetIndex));
+        _sheetFiles.Add(sheetFileName);
+
+        await WriteDictionarySheetInternalAsync(data, sheetFileName, printHeader, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// 将列集合写入 Excel 工作表
+    /// </summary>
+    /// <param name="columns">列集合，键为列名，值为该列的数据枚举</param>
+    /// <param name="sheetName">工作表名称，默认为 "Sheet1"</param>
+    /// <param name="printHeader">是否写入列标题行，默认为 true</param>
+    /// <param name="cancellationToken">取消令牌</param>
+    /// <exception cref="ObjectDisposedException">写入器已释放时抛出</exception>
+    /// <exception cref="InvalidOperationException">写入器已完成时抛出</exception>
+    /// <remarks>
+    /// 各列的行数可以不同，较短的列将在对应单元格填充空值。
+    /// </remarks>
+    public void WriteSheet(IDictionary<string, IEnumerable<object?>> columns, string sheetName = "Sheet1", bool printHeader = true, CancellationToken cancellationToken = default)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, nameof(ExcelWriter));
+        ThrowIfCompleted();
+
+        var sheetIndex = _sheets.Count;
+        var sheetFileName = $"sheet{sheetIndex + 1}.xml";
+
+        _sheets.Add(new SheetInfo(sheetName, sheetIndex));
+        _sheetFiles.Add(sheetFileName);
+
+        WriteColumnsSheetInternal(columns, sheetFileName, printHeader, cancellationToken);
+    }
+
+    /// <summary>
+    /// 异步将列集合写入 Excel 工作表
+    /// </summary>
+    /// <param name="columns">列集合，键为列名，值为该列的数据枚举</param>
+    /// <param name="sheetName">工作表名称，默认为 "Sheet1"</param>
+    /// <param name="printHeader">是否写入列标题行，默认为 true</param>
+    /// <param name="cancellationToken">取消令牌</param>
+    /// <returns>表示异步操作的任务</returns>
+    /// <exception cref="ObjectDisposedException">写入器已释放时抛出</exception>
+    /// <exception cref="InvalidOperationException">写入器已完成时抛出</exception>
+    public async ValueTask WriteSheetAsync(IDictionary<string, IEnumerable<object?>> columns, string sheetName = "Sheet1", bool printHeader = true, CancellationToken cancellationToken = default)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, nameof(ExcelWriter));
+        ThrowIfCompleted();
+
+        var sheetIndex = _sheets.Count;
+        var sheetFileName = $"sheet{sheetIndex + 1}.xml";
+
+        _sheets.Add(new SheetInfo(sheetName, sheetIndex));
+        _sheetFiles.Add(sheetFileName);
+
+        await WriteColumnsSheetInternalAsync(columns, sheetFileName, printHeader, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// 完成写入操作，写入 Excel 文件的元数据和结构文件
+    /// </summary>
+    /// <exception cref="ObjectDisposedException">写入器已释放时抛出</exception>
+    /// <exception cref="InvalidOperationException">写入器已完成时抛出</exception>
+    /// <remarks>
+    /// 调用此方法后，将无法再写入新的工作表。必须调用此方法或 Dispose 方法来完成 Excel 文件的构建。
+    /// </remarks>
+    public void Complete()
+    {
+        ObjectDisposedException.ThrowIf(_disposed, nameof(ExcelWriter));
+        ThrowIfCompleted();
+
+        WriteFinalFiles();
+        _completed = true;
+    }
+
+    /// <summary>
+    /// 异步完成写入操作，写入 Excel 文件的元数据和结构文件
+    /// </summary>
+    /// <returns>表示异步操作的任务</returns>
+    /// <exception cref="ObjectDisposedException">写入器已释放时抛出</exception>
+    /// <exception cref="InvalidOperationException">写入器已完成时抛出</exception>
+    public async ValueTask CompleteAsync()
+    {
+        ObjectDisposedException.ThrowIf(_disposed, nameof(ExcelWriter));
+        ThrowIfCompleted();
+
+        await WriteFinalFilesAsync().ConfigureAwait(false);
+        _completed = true;
+    }
+
+    /// <summary>
+    /// 释放资源
+    /// </summary>
+    /// <remarks>
+    /// 如果尚未调用 Complete 方法，将自动调用以确保文件完整性。
+    /// 根据 _leaveOpen 设置决定是否关闭底层流。
+    /// </remarks>
+    public void Dispose()
+    {
+        if (_disposed)
+            return;
+
+        if (!_completed)
+        {
+            try
+            {
+                WriteFinalFiles();
+            }
+            catch
+            {
+            }
+        }
+
+        _zipArchive?.Dispose();
+        _zipArchive = null;
+
+        if (!_leaveOpen)
+            _stream?.Dispose();
+
+        _disposed = true;
+    }
+
+    /// <summary>
+    /// 检查写入器是否已完成，如果已完成则抛出异常
+    /// </summary>
+    /// <exception cref="InvalidOperationException">写入器已完成时抛出</exception>
+    private void ThrowIfCompleted()
+    {
+        if (_completed)
+            throw new InvalidOperationException("写入器已完成，无法继续写入");
+    }
+
+    /// <summary>
+    /// 获取类型的列信息
+    /// </summary>
+    /// <typeparam name="T">要分析的类型</typeparam>
+    /// <returns>列信息列表，包含列名、属性信息和排序顺序</returns>
+    /// <remarks>
+    /// 通过反射获取公共实例属性，支持 ExcelColumnAttribute 特性自定义列名、顺序和忽略设置。
+    /// </remarks>
+    private static List<(string Name, PropertyInfo Property, int Order)> GetColumns<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T>()
+    {
+        var type = typeof(T);
+        var properties = type.GetProperties(BindingFlags.Public | BindingFlags.Instance);
+        var columns = new List<(string Name, PropertyInfo Property, int Order)>(properties.Length);
+
+        foreach (var prop in properties)
+        {
+            if (prop.GetIndexParameters().Length > 0)
+                continue;
+
+            var attr = prop.GetCustomAttribute<ExcelColumnAttribute>();
+            if (attr?.Ignore == true)
+                continue;
+
+            var name = attr?.Name ?? prop.Name;
+            var order = attr is not null && attr.Order >= 0 ? attr.Order : int.MaxValue;
+            columns.Add((name, prop, order));
+        }
+
+        columns.Sort((a, b) => a.Order.CompareTo(b.Order));
+        return columns;
+    }
+
+    /// <summary>
+    /// 内部方法：将强类型数据写入工作表
+    /// </summary>
+    /// <typeparam name="T">数据类型</typeparam>
+    /// <param name="data">数据集合</param>
+    /// <param name="columns">列信息</param>
+    /// <param name="sheetFileName">工作表文件名</param>
+    /// <param name="printHeader">是否写入标题行</param>
+    /// <param name="cancellationToken">取消令牌</param>
+    private void WriteSheetInternal<T>(IEnumerable<T> data, List<(string Name, PropertyInfo Property, int Order)> columns, string sheetFileName, bool printHeader, CancellationToken cancellationToken)
+    {
+        var entry = _zipArchive!.CreateEntry($"xl/worksheets/{sheetFileName}", CompressionLevel.Fastest);
+        using var stream = entry.Open();
+        using var writer = new StreamWriter(stream, Encoding.UTF8, BufferSize, true);
+
+        var sb = new StringBuilder(BufferSize);
+        sb.Append($"<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><worksheet xmlns=\"{Internal.OpenXmlConstants.NamespaceSpreadsheetMl}\"><sheetData>");
+
+        var rowIndex = 0;
+        var columnCount = columns.Count;
+
+        if (printHeader)
+        {
+            AppendRowStart(sb, rowIndex);
+            for (var col = 0; col < columnCount; col++)
+            {
+                var columnName = columns[col].Name;
+                var stringIndex = _sharedStrings.GetOrAdd(columnName);
+                AppendSharedStringCell(sb, rowIndex, col, stringIndex);
+            }
+            AppendRowEnd(sb);
+            rowIndex++;
+        }
+
+        var batchCount = 0;
+        foreach (var item in data)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            AppendRowStart(sb, rowIndex);
+            for (var col = 0; col < columnCount; col++)
+            {
+                var value = columns[col].Property.GetValueFast(item);
+                AppendCellValue(sb, rowIndex, col, value);
+            }
+            AppendRowEnd(sb);
+            rowIndex++;
+
+            if (++batchCount >= RowBatchSize)
+            {
+                writer.Write(sb.ToString());
+                sb.Clear();
+                batchCount = 0;
+            }
+        }
+
+        sb.Append("</sheetData></worksheet>");
+        writer.Write(sb.ToString());
+    }
+
+    /// <summary>
+    /// 内部方法：异步将强类型数据写入工作表
+    /// </summary>
+    /// <typeparam name="T">数据类型</typeparam>
+    /// <param name="data">数据集合</param>
+    /// <param name="columns">列信息</param>
+    /// <param name="sheetFileName">工作表文件名</param>
+    /// <param name="printHeader">是否写入标题行</param>
+    /// <param name="cancellationToken">取消令牌</param>
+    private async ValueTask WriteSheetInternalAsync<T>(IEnumerable<T> data, List<(string Name, PropertyInfo Property, int Order)> columns, string sheetFileName, bool printHeader, CancellationToken cancellationToken)
+    {
+        var entry = _zipArchive!.CreateEntry($"xl/worksheets/{sheetFileName}", CompressionLevel.Fastest);
+        using var stream = entry.Open();
+        using var writer = new StreamWriter(stream, Encoding.UTF8, BufferSize, true);
+
+        var sb = new StringBuilder(BufferSize);
+        sb.Append($"<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><worksheet xmlns=\"{Internal.OpenXmlConstants.NamespaceSpreadsheetMl}\"><sheetData>");
+
+        var rowIndex = 0;
+        var columnCount = columns.Count;
+
+        if (printHeader)
+        {
+            AppendRowStart(sb, rowIndex);
+            for (var col = 0; col < columnCount; col++)
+            {
+                var columnName = columns[col].Name;
+                var stringIndex = _sharedStrings.GetOrAdd(columnName);
+                AppendSharedStringCell(sb, rowIndex, col, stringIndex);
+            }
+            AppendRowEnd(sb);
+            rowIndex++;
+        }
+
+        var batchCount = 0;
+        foreach (var item in data)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            AppendRowStart(sb, rowIndex);
+            for (var col = 0; col < columnCount; col++)
+            {
+                var value = columns[col].Property.GetValueFast(item);
+                AppendCellValue(sb, rowIndex, col, value);
+            }
+            AppendRowEnd(sb);
+            rowIndex++;
+
+            if (++batchCount >= RowBatchSize)
+            {
+                await writer.WriteAsync(sb.ToString().AsMemory(), cancellationToken).ConfigureAwait(false);
+                sb.Clear();
+                batchCount = 0;
+            }
+        }
+
+        sb.Append("</sheetData></worksheet>");
+        await writer.WriteAsync(sb.ToString().AsMemory(), cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// 内部方法：将字典数据写入工作表
+    /// </summary>
+    /// <param name="data">字典数据集合</param>
+    /// <param name="sheetFileName">工作表文件名</param>
+    /// <param name="printHeader">是否写入标题行</param>
+    /// <param name="cancellationToken">取消令牌</param>
+    private void WriteDictionarySheetInternal(IEnumerable<IDictionary<string, object?>> data, string sheetFileName, bool printHeader, CancellationToken cancellationToken)
+    {
+        var entry = _zipArchive!.CreateEntry($"xl/worksheets/{sheetFileName}", CompressionLevel.Fastest);
+        using var stream = entry.Open();
+        using var writer = new StreamWriter(stream, Encoding.UTF8, BufferSize, true);
+
+        var sb = new StringBuilder(BufferSize);
+        sb.Append($"<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><worksheet xmlns=\"{Internal.OpenXmlConstants.NamespaceSpreadsheetMl}\"><sheetData>");
+
+        var rowIndex = 0;
+        string[]? columnNames = null;
+        var batchCount = 0;
+
+        foreach (var row in data)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            if (columnNames == null)
+            {
+                columnNames = row.Keys.ToArray();
+                var columnCount = columnNames.Length;
+
+                if (printHeader)
+                {
+                    AppendRowStart(sb, rowIndex);
+                    for (var col = 0; col < columnCount; col++)
+                    {
+                        var stringIndex = _sharedStrings.GetOrAdd(columnNames[col]);
+                        AppendSharedStringCell(sb, rowIndex, col, stringIndex);
+                    }
+                    AppendRowEnd(sb);
+                    rowIndex++;
+                }
+            }
+
+            AppendRowStart(sb, rowIndex);
+            for (var col = 0; col < columnNames.Length; col++)
+            {
+                var value = row.TryGetValue(columnNames[col], out var v) ? v : null;
+                AppendCellValue(sb, rowIndex, col, value);
+            }
+            AppendRowEnd(sb);
+            rowIndex++;
+
+            if (++batchCount >= RowBatchSize)
+            {
+                writer.Write(sb.ToString());
+                sb.Clear();
+                batchCount = 0;
+            }
+        }
+
+        sb.Append("</sheetData></worksheet>");
+        writer.Write(sb.ToString());
+    }
+
+    /// <summary>
+    /// 内部方法：异步将字典数据写入工作表
+    /// </summary>
+    /// <param name="data">字典数据集合</param>
+    /// <param name="sheetFileName">工作表文件名</param>
+    /// <param name="printHeader">是否写入标题行</param>
+    /// <param name="cancellationToken">取消令牌</param>
+    private async ValueTask WriteDictionarySheetInternalAsync(IEnumerable<IDictionary<string, object?>> data, string sheetFileName, bool printHeader, CancellationToken cancellationToken)
+    {
+        var entry = _zipArchive!.CreateEntry($"xl/worksheets/{sheetFileName}", CompressionLevel.Fastest);
+        using var stream = entry.Open();
+        using var writer = new StreamWriter(stream, Encoding.UTF8, BufferSize, true);
+
+        var sb = new StringBuilder(BufferSize);
+        sb.Append($"<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><worksheet xmlns=\"{Internal.OpenXmlConstants.NamespaceSpreadsheetMl}\"><sheetData>");
+
+        var rowIndex = 0;
+        string[]? columnNames = null;
+        var batchCount = 0;
+
+        foreach (var row in data)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            if (columnNames == null)
+            {
+                columnNames = row.Keys.ToArray();
+                var columnCount = columnNames.Length;
+
+                if (printHeader)
+                {
+                    AppendRowStart(sb, rowIndex);
+                    for (var col = 0; col < columnCount; col++)
+                    {
+                        var stringIndex = _sharedStrings.GetOrAdd(columnNames[col]);
+                        AppendSharedStringCell(sb, rowIndex, col, stringIndex);
+                    }
+                    AppendRowEnd(sb);
+                    rowIndex++;
+                }
+            }
+
+            AppendRowStart(sb, rowIndex);
+            for (var col = 0; col < columnNames.Length; col++)
+            {
+                var value = row.TryGetValue(columnNames[col], out var v) ? v : null;
+                AppendCellValue(sb, rowIndex, col, value);
+            }
+            AppendRowEnd(sb);
+            rowIndex++;
+
+            if (++batchCount >= RowBatchSize)
+            {
+                await writer.WriteAsync(sb.ToString().AsMemory(), cancellationToken).ConfigureAwait(false);
+                sb.Clear();
+                batchCount = 0;
+            }
+        }
+
+        sb.Append("</sheetData></worksheet>");
+        await writer.WriteAsync(sb.ToString().AsMemory(), cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// 内部方法：将列集合写入工作表
+    /// </summary>
+    /// <param name="columns">列集合</param>
+    /// <param name="sheetFileName">工作表文件名</param>
+    /// <param name="printHeader">是否写入标题行</param>
+    /// <param name="cancellationToken">取消令牌</param>
+    private void WriteColumnsSheetInternal(IDictionary<string, IEnumerable<object?>> columns, string sheetFileName, bool printHeader, CancellationToken cancellationToken)
+    {
+        var entry = _zipArchive!.CreateEntry($"xl/worksheets/{sheetFileName}", CompressionLevel.Fastest);
+        using var stream = entry.Open();
+        using var writer = new StreamWriter(stream, Encoding.UTF8, BufferSize, true);
+
+        var sb = new StringBuilder(BufferSize);
+        sb.Append($"<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><worksheet xmlns=\"{Internal.OpenXmlConstants.NamespaceSpreadsheetMl}\"><sheetData>");
+
+        var columnNames = columns.Keys.ToArray();
+        var columnCount = columnNames.Length;
+        var enumerators = new IEnumerator<object?>[columnCount];
+        var hasMore = new bool[columnCount];
+        var anyHasMore = true;
+
+        for (var i = 0; i < columnCount; i++)
+        {
+            enumerators[i] = columns[columnNames[i]].GetEnumerator();
+            hasMore[i] = enumerators[i].MoveNext();
+        }
+
+        var rowIndex = 0;
+        var batchCount = 0;
+
+        if (printHeader)
+        {
+            AppendRowStart(sb, rowIndex);
+            for (var col = 0; col < columnCount; col++)
+            {
+                var stringIndex = _sharedStrings.GetOrAdd(columnNames[col]);
+                AppendSharedStringCell(sb, rowIndex, col, stringIndex);
+            }
+            AppendRowEnd(sb);
+            rowIndex++;
+        }
+
+        while (anyHasMore)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            AppendRowStart(sb, rowIndex);
+            for (var col = 0; col < columnCount; col++)
+            {
+                var value = hasMore[col] ? enumerators[col].Current : null;
+                AppendCellValue(sb, rowIndex, col, value);
+            }
+            AppendRowEnd(sb);
+            rowIndex++;
+
+            anyHasMore = false;
+            for (var i = 0; i < columnCount; i++)
+            {
+                if (hasMore[i])
+                {
+                    hasMore[i] = enumerators[i].MoveNext();
+                }
+                if (hasMore[i])
+                    anyHasMore = true;
+            }
+
+            if (++batchCount >= RowBatchSize)
+            {
+                writer.Write(sb.ToString());
+                sb.Clear();
+                batchCount = 0;
+            }
+        }
+
+        foreach (var e in enumerators)
+            e.Dispose();
+
+        sb.Append("</sheetData></worksheet>");
+        writer.Write(sb.ToString());
+    }
+
+    /// <summary>
+    /// 内部方法：异步将列集合写入工作表
+    /// </summary>
+    /// <param name="columns">列集合</param>
+    /// <param name="sheetFileName">工作表文件名</param>
+    /// <param name="printHeader">是否写入标题行</param>
+    /// <param name="cancellationToken">取消令牌</param>
+    private async ValueTask WriteColumnsSheetInternalAsync(IDictionary<string, IEnumerable<object?>> columns, string sheetFileName, bool printHeader, CancellationToken cancellationToken)
+    {
+        var entry = _zipArchive!.CreateEntry($"xl/worksheets/{sheetFileName}", CompressionLevel.Fastest);
+        using var stream = entry.Open();
+        using var writer = new StreamWriter(stream, Encoding.UTF8, BufferSize, true);
+
+        var sb = new StringBuilder(BufferSize);
+        sb.Append($"<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><worksheet xmlns=\"{Internal.OpenXmlConstants.NamespaceSpreadsheetMl}\"><sheetData>");
+
+        var columnNames = columns.Keys.ToArray();
+        var columnCount = columnNames.Length;
+        var enumerators = new IEnumerator<object?>[columnCount];
+        var hasMore = new bool[columnCount];
+        var anyHasMore = true;
+
+        for (var i = 0; i < columnCount; i++)
+        {
+            enumerators[i] = columns[columnNames[i]].GetEnumerator();
+            hasMore[i] = enumerators[i].MoveNext();
+        }
+
+        var rowIndex = 0;
+        var batchCount = 0;
+
+        if (printHeader)
+        {
+            AppendRowStart(sb, rowIndex);
+            for (var col = 0; col < columnCount; col++)
+            {
+                var stringIndex = _sharedStrings.GetOrAdd(columnNames[col]);
+                AppendSharedStringCell(sb, rowIndex, col, stringIndex);
+            }
+            AppendRowEnd(sb);
+            rowIndex++;
+        }
+
+        while (anyHasMore)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            AppendRowStart(sb, rowIndex);
+            for (var col = 0; col < columnCount; col++)
+            {
+                var value = hasMore[col] ? enumerators[col].Current : null;
+                AppendCellValue(sb, rowIndex, col, value);
+            }
+            AppendRowEnd(sb);
+            rowIndex++;
+
+            anyHasMore = false;
+            for (var i = 0; i < columnCount; i++)
+            {
+                if (hasMore[i])
+                {
+                    hasMore[i] = enumerators[i].MoveNext();
+                    if (hasMore[i])
+                        anyHasMore = true;
+                }
+            }
+
+            if (++batchCount >= RowBatchSize)
+            {
+                await writer.WriteAsync(sb.ToString().AsMemory(), cancellationToken).ConfigureAwait(false);
+                sb.Clear();
+                batchCount = 0;
+            }
+        }
+
+        foreach (var e in enumerators)
+            e.Dispose();
+
+        sb.Append("</sheetData></worksheet>");
+        await writer.WriteAsync(sb.ToString().AsMemory(), cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// 写入 Excel 文件的最终文件（元数据和结构文件）
+    /// </summary>
+    /// <remarks>
+    /// 包括：[Content_Types].xml、_rels/.rels、xl/_rels/workbook.xml.rels、xl/workbook.xml、xl/sharedStrings.xml
+    /// </remarks>
+    private void WriteFinalFiles()
+    {
+        WriteContentTypes();
+        WriteRels();
+        WriteWorkbook();
+        WriteWorkbookRels();
+        WriteSharedStrings();
+    }
+
+    /// <summary>
+    /// 异步写入 Excel 文件的最终文件（元数据和结构文件）
+    /// </summary>
+    private async ValueTask WriteFinalFilesAsync()
+    {
+        await WriteContentTypesAsync().ConfigureAwait(false);
+        await WriteRelsAsync().ConfigureAwait(false);
+        await WriteWorkbookAsync().ConfigureAwait(false);
+        await WriteWorkbookRelsAsync().ConfigureAwait(false);
+        await WriteSharedStringsAsync().ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// 写入 [Content_Types].xml 文件
+    /// </summary>
+    private void WriteContentTypes()
+    {
+        var entry = _zipArchive!.CreateEntry(Internal.OpenXmlConstants.ContentTypesXml, CompressionLevel.Fastest);
+        using var stream = entry.Open();
+        using var writer = new StreamWriter(stream, Encoding.UTF8, BufferSize, true);
+
+        var sb = new StringBuilder(1024);
+        sb.Append("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>");
+        sb.Append($"<Types xmlns=\"{Internal.OpenXmlConstants.NamespaceContentTypes}\">");
+        sb.Append("<Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/>");
+        sb.Append("<Default Extension=\"xml\" ContentType=\"application/xml\"/>");
+        sb.Append($"<Override PartName=\"/xl/workbook.xml\" ContentType=\"{Internal.OpenXmlConstants.ContentTypeWorkbook}\"/>");
+
+        if (_sharedStrings.Count > 0)
+            sb.Append($"<Override PartName=\"/xl/sharedStrings.xml\" ContentType=\"{Internal.OpenXmlConstants.ContentTypeSharedStrings}\"/>");
+
+        sb.Append($"<Override PartName=\"/xl/styles.xml\" ContentType=\"{Internal.OpenXmlConstants.ContentTypeStyles}\"/>");
+
+        foreach (var sheetFile in _sheetFiles)
+        {
+            sb.Append($"<Override PartName=\"/xl/worksheets/{sheetFile}\" ContentType=\"{Internal.OpenXmlConstants.ContentTypeWorksheet}\"/>");
+        }
+
+        sb.Append("</Types>");
+        writer.Write(sb.ToString());
+    }
+
+    /// <summary>
+    /// 异步写入 [Content_Types].xml 文件
+    /// </summary>
+    private async ValueTask WriteContentTypesAsync()
+    {
+        var entry = _zipArchive!.CreateEntry(Internal.OpenXmlConstants.ContentTypesXml, CompressionLevel.Fastest);
+        using var stream = entry.Open();
+        using var writer = new StreamWriter(stream, Encoding.UTF8, BufferSize, true);
+
+        var sb = new StringBuilder(1024);
+        sb.Append("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>");
+        sb.Append($"<Types xmlns=\"{Internal.OpenXmlConstants.NamespaceContentTypes}\">");
+        sb.Append("<Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/>");
+        sb.Append("<Default Extension=\"xml\" ContentType=\"application/xml\"/>");
+        sb.Append($"<Override PartName=\"/xl/workbook.xml\" ContentType=\"{Internal.OpenXmlConstants.ContentTypeWorkbook}\"/>");
+
+        if (_sharedStrings.Count > 0)
+            sb.Append($"<Override PartName=\"/xl/sharedStrings.xml\" ContentType=\"{Internal.OpenXmlConstants.ContentTypeSharedStrings}\"/>");
+
+        sb.Append($"<Override PartName=\"/xl/styles.xml\" ContentType=\"{Internal.OpenXmlConstants.ContentTypeStyles}\"/>");
+
+        foreach (var sheetFile in _sheetFiles)
+        {
+            sb.Append($"<Override PartName=\"/xl/worksheets/{sheetFile}\" ContentType=\"{Internal.OpenXmlConstants.ContentTypeWorksheet}\"/>");
+        }
+
+        sb.Append("</Types>");
+        await writer.WriteAsync(sb.ToString()).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// 写入 _rels/.rels 文件
+    /// </summary>
+    private void WriteRels()
+    {
+        var entry = _zipArchive!.CreateEntry(Internal.OpenXmlConstants.RelsXml, CompressionLevel.Fastest);
+        using var stream = entry.Open();
+        using var writer = new StreamWriter(stream, Encoding.UTF8, BufferSize, true);
+
+        writer.Write("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>");
+        writer.Write($"<Relationships xmlns=\"{Internal.OpenXmlConstants.NamespaceRelationships}\">");
+        writer.Write($"<Relationship Id=\"rId1\" Type=\"{Internal.OpenXmlConstants.NamespaceOfficeDocument}\" Target=\"xl/workbook.xml\"/>");
+        writer.Write("</Relationships>");
+    }
+
+    /// <summary>
+    /// 异步写入 _rels/.rels 文件
+    /// </summary>
+    private async ValueTask WriteRelsAsync()
+    {
+        var entry = _zipArchive!.CreateEntry(Internal.OpenXmlConstants.RelsXml,CompressionLevel.Fastest);
+        using var stream = entry.Open();
+        using var writer = new StreamWriter(stream, Encoding.UTF8, BufferSize, true);
+
+        await writer.WriteAsync("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>").ConfigureAwait(false);
+        await writer.WriteAsync($"<Relationships xmlns=\"{Internal.OpenXmlConstants.NamespaceRelationships}\">").ConfigureAwait(false);
+        await writer.WriteAsync($"<Relationship Id=\"rId1\" Type=\"{Internal.OpenXmlConstants.NamespaceOfficeDocument}\" Target=\"xl/workbook.xml\"/>").ConfigureAwait(false);
+        await writer.WriteAsync("</Relationships>").ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// 写入 xl/workbook.xml 文件
+    /// </summary>
+    private void WriteWorkbook()
+    {
+        var entry = _zipArchive!.CreateEntry(Internal.OpenXmlConstants.WorkbookXml,CompressionLevel.Fastest);
+        using var stream = entry.Open();
+        using var writer = new StreamWriter(stream, Encoding.UTF8, BufferSize, true);
+
+        var sb = new StringBuilder(512);
+        sb.Append("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>");
+        sb.Append($"<workbook xmlns=\"{Internal.OpenXmlConstants.NamespaceSpreadsheetMl}\" xmlns:r=\"{Internal.OpenXmlConstants.NamespaceRelationships}\">");
+        sb.Append("<sheets>");
+
+        for (var i = 0; i < _sheets.Count; i++)
+        {
+            var sheet = _sheets[i];
+            sb.Append($"<sheet name=\"{EscapeXmlAttribute(sheet.Name)}\" sheetId=\"{i + 1}\" r:id=\"rId{i + 1}\"/>");
+        }
+
+        sb.Append("</sheets></workbook>");
+        writer.Write(sb.ToString());
+    }
+
+    /// <summary>
+    /// 异步写入 xl/workbook.xml 文件
+    /// </summary>
+    private async ValueTask WriteWorkbookAsync()
+    {
+        var entry = _zipArchive!.CreateEntry(Internal.OpenXmlConstants.WorkbookXml,CompressionLevel.Fastest);
+        using var stream = entry.Open();
+        using var writer = new StreamWriter(stream, Encoding.UTF8, BufferSize, true);
+
+        var sb = new StringBuilder(512);
+        sb.Append("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>");
+        sb.Append($"<workbook xmlns=\"{Internal.OpenXmlConstants.NamespaceSpreadsheetMl}\" xmlns:r=\"{Internal.OpenXmlConstants.NamespaceRelationships}\">");
+        sb.Append("<sheets>");
+
+        for (var i = 0; i < _sheets.Count; i++)
+        {
+            var sheet = _sheets[i];
+            sb.Append($"<sheet name=\"{EscapeXmlAttribute(sheet.Name)}\" sheetId=\"{i + 1}\" r:id=\"rId{i + 1}\"/>");
+        }
+
+        sb.Append("</sheets></workbook>");
+        await writer.WriteAsync(sb.ToString()).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// 写入 xl/_rels/workbook.xml.rels 文件
+    /// </summary>
+    private void WriteWorkbookRels()
+    {
+        var entry = _zipArchive!.CreateEntry(Internal.OpenXmlConstants.WorkbookXmlRels,CompressionLevel.Fastest);
+        using var stream = entry.Open();
+        using var writer = new StreamWriter(stream, Encoding.UTF8, BufferSize, true);
+
+        var sb = new StringBuilder(512);
+        sb.Append("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>");
+        sb.Append($"<Relationships xmlns=\"{Internal.OpenXmlConstants.NamespaceRelationships}\">");
+
+        var rid = 1;
+
+        for (var i = 0; i < _sheetFiles.Count; i++)
+        {
+            sb.Append($"<Relationship Id=\"rId{rid}\" Type=\"{Internal.OpenXmlConstants.NamespaceWorksheet}\" Target=\"worksheets/{_sheetFiles[i]}\"/>");
+            rid++;
+        }
+
+        if (_sharedStrings.Count > 0)
+        {
+            sb.Append($"<Relationship Id=\"rId{rid}\" Type=\"{Internal.OpenXmlConstants.NamespaceSharedStrings}\" Target=\"sharedStrings.xml\"/>");
+            rid++;
+        }
+
+        sb.Append($"<Relationship Id=\"rId{rid}\" Type=\"{Internal.OpenXmlConstants.NamespaceStyles}\" Target=\"styles.xml\"/>");
+
+        sb.Append("</Relationships>");
+        writer.Write(sb.ToString());
+    }
+
+    /// <summary>
+    /// 异步写入 xl/_rels/workbook.xml.rels 文件
+    /// </summary>
+    private async ValueTask WriteWorkbookRelsAsync()
+    {
+        var entry = _zipArchive!.CreateEntry(Internal.OpenXmlConstants.WorkbookXmlRels,CompressionLevel.Fastest);
+        using var stream = entry.Open();
+        using var writer = new StreamWriter(stream, Encoding.UTF8, BufferSize, true);
+
+        var sb = new StringBuilder(512);
+        sb.Append("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>");
+        sb.Append($"<Relationships xmlns=\"{Internal.OpenXmlConstants.NamespaceRelationships}\">");
+
+        var rid = 1;
+
+        for (var i = 0; i < _sheetFiles.Count; i++)
+        {
+            sb.Append($"<Relationship Id=\"rId{rid}\" Type=\"{Internal.OpenXmlConstants.NamespaceWorksheet}\" Target=\"worksheets/{_sheetFiles[i]}\"/>");
+            rid++;
+        }
+
+        if (_sharedStrings.Count > 0)
+        {
+            sb.Append($"<Relationship Id=\"rId{rid}\" Type=\"{Internal.OpenXmlConstants.NamespaceSharedStrings}\" Target=\"sharedStrings.xml\"/>");
+            rid++;
+        }
+
+        sb.Append($"<Relationship Id=\"rId{rid}\" Type=\"{Internal.OpenXmlConstants.NamespaceStyles}\" Target=\"styles.xml\"/>");
+
+        sb.Append("</Relationships>");
+        await writer.WriteAsync(sb.ToString()).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// 写入 xl/sharedStrings.xml 文件
+    /// </summary>
+    private void WriteSharedStrings()
+    {
+        if (_sharedStrings.Count == 0)
+            return;
+
+        var entry = _zipArchive!.CreateEntry(Internal.OpenXmlConstants.SharedStringsXml,CompressionLevel.Fastest);
+        using var stream = entry.Open();
+        using var writer = new StreamWriter(stream, Encoding.UTF8, BufferSize, true);
+
+        _sharedStrings.WriteTo(writer);
+    }
+
+    /// <summary>
+    /// 异步写入 xl/sharedStrings.xml 文件
+    /// </summary>
+    private async ValueTask WriteSharedStringsAsync()
+    {
+        if (_sharedStrings.Count == 0)
+            return;
+
+        var entry = _zipArchive!.CreateEntry(Internal.OpenXmlConstants.SharedStringsXml,CompressionLevel.Fastest);
+        using var stream = entry.Open();
+        using var writer = new StreamWriter(stream, Encoding.UTF8, BufferSize, true);
+
+        await _sharedStrings.WriteToAsync(writer).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// 追加行开始标签
+    /// </summary>
+    /// <param name="sb">字符串构建器</param>
+    /// <param name="rowIndex">行索引（从 0 开始）</param>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void AppendRowStart(StringBuilder sb, int rowIndex)
+    {
+        sb.Append("<row r=\"").Append(rowIndex + 1).Append("\">");
+    }
+
+    /// <summary>
+    /// 追加行结束标签
+    /// </summary>
+    /// <param name="sb">字符串构建器</param>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void AppendRowEnd(StringBuilder sb)
+    {
+        sb.Append("</row>");
+    }
+
+    /// <summary>
+    /// 追加共享字符串单元格
+    /// </summary>
+    /// <param name="sb">字符串构建器</param>
+    /// <param name="rowIndex">行索引</param>
+    /// <param name="columnIndex">列索引</param>
+    /// <param name="stringIndex">共享字符串表中的索引</param>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void AppendSharedStringCell(StringBuilder sb, int rowIndex, int columnIndex, int stringIndex)
+    {
+        var cellRef = Internal.CellReferenceHelper.GetCellReference(rowIndex, columnIndex);
+        sb.Append("<c r=\"").Append(cellRef).Append("\" t=\"s\"><v>").Append(stringIndex).Append("</v></c>");
+    }
+
+    /// <summary>
+    /// 追加单元格值
+    /// </summary>
+    /// <param name="sb">字符串构建器</param>
+    /// <param name="rowIndex">行索引</param>
+    /// <param name="columnIndex">列索引</param>
+    /// <param name="value">单元格值</param>
+    private void AppendCellValue(StringBuilder sb, int rowIndex, int columnIndex, object? value)
+    {
+        var cellRef = Internal.CellReferenceHelper.GetCellReference(rowIndex, columnIndex);
+
+        if (value == null || value == DBNull.Value)
+        {
+            sb.Append("<c r=\"").Append(cellRef).Append("\"/>");
+            return;
+        }
+
+        var type = value.GetType();
+
+        if (type == typeof(string))
+        {
+            var s = (string)value;
+            if (string.IsNullOrEmpty(s))
+            {
+                sb.Append("<c r=\"").Append(cellRef).Append("\"/>");
+            }
+            else
+            {
+                var stringIndex = _sharedStrings.GetOrAdd(s);
+                sb.Append("<c r=\"").Append(cellRef).Append("\" t=\"s\"><v>").Append(stringIndex).Append("</v></c>");
+            }
+        }
+        else if (type == typeof(int) || type == typeof(long) || type == typeof(short) || type == typeof(byte) ||
+                 type == typeof(uint) || type == typeof(ulong) || type == typeof(ushort) || type == typeof(sbyte))
+        {
+            sb.Append("<c r=\"").Append(cellRef).Append("\"><v>").Append(value).Append("</v></c>");
+        }
+        else if (type == typeof(double) || type == typeof(float))
+        {
+            var d = Convert.ToDouble(value);
+            if (double.IsNaN(d) || double.IsInfinity(d))
+            {
+                var stringIndex = _sharedStrings.GetOrAdd(value.ToString()!);
+                sb.Append("<c r=\"").Append(cellRef).Append("\" t=\"s\"><v>").Append(stringIndex).Append("</v></c>");
+            }
+            else
+            {
+                sb.Append("<c r=\"").Append(cellRef).Append("\"><v>").Append(d.ToString("G17", CultureInfo.InvariantCulture)).Append("</v></c>");
+            }
+        }
+        else if (type == typeof(decimal))
+        {
+            var decValue = (decimal)value;
+            var d = (double)decValue;
+            if (decValue == decimal.MaxValue || decValue == decimal.MinValue || double.IsNaN(d) || double.IsInfinity(d))
+            {
+                var stringIndex = _sharedStrings.GetOrAdd(decValue.ToString(CultureInfo.InvariantCulture));
+                sb.Append("<c r=\"").Append(cellRef).Append("\" t=\"s\"><v>").Append(stringIndex).Append("</v></c>");
+            }
+            else
+            {
+                sb.Append("<c r=\"").Append(cellRef).Append("\"><v>").Append(d.ToString("G17", CultureInfo.InvariantCulture)).Append("</v></c>");
+            }
+        }
+        else if (type == typeof(bool))
+        {
+            sb.Append("<c r=\"").Append(cellRef).Append("\" t=\"b\"><v>").Append((bool)value ? 1 : 0).Append("</v></c>");
+        }
+        else if (type == typeof(char))
+        {
+            var c = (char)value;
+            var stringIndex = _sharedStrings.GetOrAdd(c.ToString());
+            sb.Append("<c r=\"").Append(cellRef).Append("\" t=\"s\"><v>").Append(stringIndex).Append("</v></c>");
+        }
+        else if (type == typeof(DateTime))
+        {
+            var dt = (DateTime)value;
+            var oaDate = dt.ToOADate();
+            sb.Append("<c r=\"").Append(cellRef).Append("\"><v>").Append(oaDate.ToString("G17", CultureInfo.InvariantCulture)).Append("</v></c>");
+        }
+        else if (type == typeof(DateTimeOffset))
+        {
+            var dto = (DateTimeOffset)value;
+            var stringIndex = _sharedStrings.GetOrAdd(dto.ToString("O"));
+            sb.Append("<c r=\"").Append(cellRef).Append("\" t=\"s\"><v>").Append(stringIndex).Append("</v></c>");
+        }
+        else if (type == typeof(TimeSpan))
+        {
+            var ts = (TimeSpan)value;
+            var stringIndex = _sharedStrings.GetOrAdd(ts.ToString());
+            sb.Append("<c r=\"").Append(cellRef).Append("\" t=\"s\"><v>").Append(stringIndex).Append("</v></c>");
+        }
+        else if (type == typeof(Guid))
+        {
+            var stringIndex = _sharedStrings.GetOrAdd(value.ToString()!);
+            sb.Append("<c r=\"").Append(cellRef).Append("\" t=\"s\"><v>").Append(stringIndex).Append("</v></c>");
+        }
+        else if (type == typeof(byte[]))
+        {
+            var bytes = (byte[])value;
+            var base64 = Convert.ToBase64String(bytes);
+            var stringIndex = _sharedStrings.GetOrAdd(base64);
+            sb.Append("<c r=\"").Append(cellRef).Append("\" t=\"s\"><v>").Append(stringIndex).Append("</v></c>");
+        }
+        else
+        {
+            var stringIndex = _sharedStrings.GetOrAdd(value.ToString() ?? string.Empty);
+            sb.Append("<c r=\"").Append(cellRef).Append("\" t=\"s\"><v>").Append(stringIndex).Append("</v></c>");
+        }
+    }
+
+    /// <summary>
+    /// 转义 XML 属性值中的特殊字符
+    /// </summary>
+    /// <param name="value">原始字符串</param>
+    /// <returns>转义后的字符串</returns>
+    private static string EscapeXmlAttribute(string value)
+    {
+        if (string.IsNullOrEmpty(value))
+            return value;
+
+        var sb = new StringBuilder(value.Length);
+        foreach (var c in value)
+        {
+            switch (c)
+            {
+                case '<':
+                    sb.Append("&lt;");
+                    break;
+                case '>':
+                    sb.Append("&gt;");
+                    break;
+                case '&':
+                    sb.Append("&amp;");
+                    break;
+                case '"':
+                    sb.Append("&quot;");
+                    break;
+                case '\'':
+                    sb.Append("&apos;");
+                    break;
+                default:
+                    sb.Append(c);
+                    break;
+            }
+        }
+        return sb.ToString();
+    }
+}

@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+	<Import Project="..\..\PackNuget.props" />
+
+	<PropertyGroup>
+		<TargetFrameworks>net8.0;$(OtherTargetFrameworks);</TargetFrameworks>
+		<AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+		<Version>$(TExcelVersion)</Version>
+		<PackageDescription>TExcel 是一个轻量级、高性能、低内存占用的 Excel 读写库，支持 AOT 编译。提供流式操作，支持导出实体列表、多 Sheet、字典，以及导入 Sheet、获取 Sheet 列表、逐行读取等功能。无需任何第三方依赖。</PackageDescription>
+	</PropertyGroup>
+
+	<ItemGroup>
+		<PackageReference Include="TUtility" Version="$(TUtilityVersion)" />
+	</ItemGroup>
+
+
+</Project>

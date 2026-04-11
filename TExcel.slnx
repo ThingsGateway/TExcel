@@ -1,0 +1,20 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/TExcel/TExcel.csproj" />
+  </Folder>
+  <Folder Name="/test/">
+    <Project Path="test/TExcel.Test/TExcel.Test.csproj" />
+  </Folder>
+  <Folder Name="/benchmark/">
+    <Project Path="benchmark/TExcel.Benchmark/TExcel.Benchmark.csproj" />
+  </Folder>
+  <Folder Name="/props/">
+    <File Path=".editorconfig" />
+    <File Path=".gitignore" />
+    <File Path="Directory.Build.props" />
+    <File Path="Directory.Build.targets" />
+    <File Path="NuGet.Config" />
+    <File Path="PackNuget.props" />
+    <File Path="README.md" />
+  </Folder>
+</Solution>
