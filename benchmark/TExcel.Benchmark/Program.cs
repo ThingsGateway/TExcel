@@ -6,7 +6,7 @@ using BenchmarkDotNet.Jobs;
 using BenchmarkDotNet.Running;
 using MiniExcelLibs;
 
-namespace TUtility.Excel.Benchmark;
+namespace TExcel.Benchmark;
 
 public class Program
 {
@@ -108,7 +108,7 @@ public class ExcelBenchmark
 
     #region Write Benchmarks
 
-    [Benchmark(Description = "TUtility.Excel - Write 100 rows")]
+    [Benchmark(Description = "TExcel - Write 100 rows")]
     public void TUtility_Write_Small()
     {
         var file = Path.Combine(_tempDir, "tutility_write_small.xlsx");
@@ -122,7 +122,7 @@ public class ExcelBenchmark
         MiniExcel.SaveAs(file, _smallData, overwriteFile: true);
     }
 
-    [Benchmark(Description = "TUtility.Excel - Write 10,000 rows")]
+    [Benchmark(Description = "TExcel - Write 10,000 rows")]
     public void TUtility_Write_Medium()
     {
         var file = Path.Combine(_tempDir, "tutility_write_medium.xlsx");
@@ -136,7 +136,7 @@ public class ExcelBenchmark
         MiniExcel.SaveAs(file, _mediumData, overwriteFile: true);
     }
 
-    [Benchmark(Description = "TUtility.Excel - Write 100,000 rows")]
+    [Benchmark(Description = "TExcel - Write 100,000 rows")]
     public void TUtility_Write_Large()
     {
         var file = Path.Combine(_tempDir, "tutility_write_large.xlsx");
@@ -154,7 +154,7 @@ public class ExcelBenchmark
 
     #region Read Benchmarks
 
-    [Benchmark(Description = "TUtility.Excel - Read 100 rows")]
+    [Benchmark(Description = "TExcel - Read 100 rows")]
     public List<TestModel> TUtility_Read_Small()
     {
         return Excel.Query<TestModel>(_tutilitySmallFile).ToList();
@@ -167,7 +167,7 @@ public class ExcelBenchmark
         return stream.Query<TestModel>().ToList();
     }
 
-    [Benchmark(Description = "TUtility.Excel - Read 10,000 rows")]
+    [Benchmark(Description = "TExcel - Read 10,000 rows")]
     public List<TestModel> TUtility_Read_Medium()
     {
         return Excel.Query<TestModel>(_tutilityMediumFile).ToList();
@@ -180,7 +180,7 @@ public class ExcelBenchmark
         return stream.Query<TestModel>().ToList();
     }
 
-    [Benchmark(Description = "TUtility.Excel - Read 100,000 rows")]
+    [Benchmark(Description = "TExcel - Read 100,000 rows")]
     public List<TestModel> TUtility_Read_Large()
     {
         return Excel.Query<TestModel>(_tutilityLargeFile).ToList();
@@ -197,7 +197,7 @@ public class ExcelBenchmark
 
     #region Dictionary Read Benchmarks
 
-    [Benchmark(Description = "TUtility.Excel - Read as Dictionary 10,000 rows")]
+    [Benchmark(Description = "TExcel - Read as Dictionary 10,000 rows")]
     public List<IDictionary<string, object?>> TUtility_Read_Dictionary()
     {
         return Excel.QueryAsDictionary(_tutilityMediumFile).ToList();
@@ -214,7 +214,7 @@ public class ExcelBenchmark
 
     #region Dictionary Write Benchmarks
 
-    [Benchmark(Description = "TUtility.Excel - Write Dictionary 10,000 rows")]
+    [Benchmark(Description = "TExcel - Write Dictionary 10,000 rows")]
     public void TUtility_Write_Dictionary()
     {
         var file = Path.Combine(_tempDir, "tutility_write_dict.xlsx");
@@ -232,7 +232,7 @@ public class ExcelBenchmark
 
     #region Streaming Read Benchmarks
 
-    [Benchmark(Description = "TUtility.Excel - Streaming Read 100,000 rows (count only)")]
+    [Benchmark(Description = "TExcel - Streaming Read 100,000 rows (count only)")]
     public int TUtility_Read_Streaming()
     {
         var count = 0;

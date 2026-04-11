@@ -8,7 +8,7 @@
 //  QQ群：605534569
 //------------------------------------------------------------------------------
 
-namespace TUtility.Excel.Internal;
+namespace TExcel.Internal;
 
 /// <summary>
 /// OpenXML 格式常量，定义 Excel (.xlsx) 文件内部结构所需的路径、命名空间和内容类型

@@ -8,7 +8,7 @@
 //  QQ群：605534569
 //------------------------------------------------------------------------------
 
-namespace TUtility.Excel;
+namespace TExcel;
 
 /// <summary>
 /// 表示 Excel 文件中的 Sheet 信息

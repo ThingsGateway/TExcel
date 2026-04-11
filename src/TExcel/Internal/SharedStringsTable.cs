@@ -8,10 +8,7 @@
 //  QQ群：605534569
 //------------------------------------------------------------------------------
 
-using System.Runtime.CompilerServices;
-using System.Text;
-
-namespace TUtility.Excel.Internal;
+namespace TExcel.Internal;
 
 /// <summary>
 /// 共享字符串表，用于存储 Excel 文件中的所有唯一字符串。

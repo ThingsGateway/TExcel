@@ -8,7 +8,7 @@
 //  QQ群：605534569
 //------------------------------------------------------------------------------
 
-namespace TUtility.Excel.Test;
+namespace TExcel.Test;
 
 public class ErrorHandlingTests : IDisposable
 {

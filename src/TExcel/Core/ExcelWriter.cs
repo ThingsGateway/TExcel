@@ -9,15 +9,13 @@
 //------------------------------------------------------------------------------
 #pragma warning disable CA1849
 
-using System.Buffers;
 using System.Globalization;
 using System.Reflection;
-using System.Runtime.CompilerServices;
 using System.Text;
-using TUtility.Excel.Internal;
+using TExcel.Internal;
 using TUtility.Extension;
 
-namespace TUtility.Excel;
+namespace TExcel;
 
 /// <summary>
 /// Excel 文件写入器，用于将数据写入 OpenXML 格式的 Excel 文件（.xlsx）
@@ -905,7 +903,7 @@ public sealed class ExcelWriter : IExcelWriter
     /// </summary>
     private async ValueTask WriteRelsAsync()
     {
-        var entry = _zipArchive!.CreateEntry(Internal.OpenXmlConstants.RelsXml,CompressionLevel.Fastest);
+        var entry = _zipArchive!.CreateEntry(Internal.OpenXmlConstants.RelsXml, CompressionLevel.Fastest);
         using var stream = entry.Open();
         using var writer = new StreamWriter(stream, Encoding.UTF8, BufferSize, true);
 
@@ -920,7 +918,7 @@ public sealed class ExcelWriter : IExcelWriter
     /// </summary>
     private void WriteWorkbook()
     {
-        var entry = _zipArchive!.CreateEntry(Internal.OpenXmlConstants.WorkbookXml,CompressionLevel.Fastest);
+        var entry = _zipArchive!.CreateEntry(Internal.OpenXmlConstants.WorkbookXml, CompressionLevel.Fastest);
         using var stream = entry.Open();
         using var writer = new StreamWriter(stream, Encoding.UTF8, BufferSize, true);
 
@@ -944,7 +942,7 @@ public sealed class ExcelWriter : IExcelWriter
     /// </summary>
     private async ValueTask WriteWorkbookAsync()
     {
-        var entry = _zipArchive!.CreateEntry(Internal.OpenXmlConstants.WorkbookXml,CompressionLevel.Fastest);
+        var entry = _zipArchive!.CreateEntry(Internal.OpenXmlConstants.WorkbookXml, CompressionLevel.Fastest);
         using var stream = entry.Open();
         using var writer = new StreamWriter(stream, Encoding.UTF8, BufferSize, true);
 
@@ -968,7 +966,7 @@ public sealed class ExcelWriter : IExcelWriter
     /// </summary>
     private void WriteWorkbookRels()
     {
-        var entry = _zipArchive!.CreateEntry(Internal.OpenXmlConstants.WorkbookXmlRels,CompressionLevel.Fastest);
+        var entry = _zipArchive!.CreateEntry(Internal.OpenXmlConstants.WorkbookXmlRels, CompressionLevel.Fastest);
         using var stream = entry.Open();
         using var writer = new StreamWriter(stream, Encoding.UTF8, BufferSize, true);
 
@@ -1001,7 +999,7 @@ public sealed class ExcelWriter : IExcelWriter
     /// </summary>
     private async ValueTask WriteWorkbookRelsAsync()
     {
-        var entry = _zipArchive!.CreateEntry(Internal.OpenXmlConstants.WorkbookXmlRels,CompressionLevel.Fastest);
+        var entry = _zipArchive!.CreateEntry(Internal.OpenXmlConstants.WorkbookXmlRels, CompressionLevel.Fastest);
         using var stream = entry.Open();
         using var writer = new StreamWriter(stream, Encoding.UTF8, BufferSize, true);
 
@@ -1037,7 +1035,7 @@ public sealed class ExcelWriter : IExcelWriter
         if (_sharedStrings.Count == 0)
             return;
 
-        var entry = _zipArchive!.CreateEntry(Internal.OpenXmlConstants.SharedStringsXml,CompressionLevel.Fastest);
+        var entry = _zipArchive!.CreateEntry(Internal.OpenXmlConstants.SharedStringsXml, CompressionLevel.Fastest);
         using var stream = entry.Open();
         using var writer = new StreamWriter(stream, Encoding.UTF8, BufferSize, true);
 
@@ -1052,7 +1050,7 @@ public sealed class ExcelWriter : IExcelWriter
         if (_sharedStrings.Count == 0)
             return;
 
-        var entry = _zipArchive!.CreateEntry(Internal.OpenXmlConstants.SharedStringsXml,CompressionLevel.Fastest);
+        var entry = _zipArchive!.CreateEntry(Internal.OpenXmlConstants.SharedStringsXml, CompressionLevel.Fastest);
         using var stream = entry.Open();
         using var writer = new StreamWriter(stream, Encoding.UTF8, BufferSize, true);
 

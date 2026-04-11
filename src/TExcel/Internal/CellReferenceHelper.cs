@@ -8,9 +8,7 @@
 //  QQ群：605534569
 //------------------------------------------------------------------------------
 
-using System.Runtime.CompilerServices;
-
-namespace TUtility.Excel.Internal;
+namespace TExcel.Internal;
 
 /// <summary>
 /// 单元格引用辅助类，提供列名转换和单元格引用生成功能。

@@ -13,10 +13,9 @@ using System.Globalization;
 using System.Reflection;
 using System.Text;
 using System.Xml;
-using TUtility.Excel.Internal;
 using TUtility.Extension;
 
-namespace TUtility.Excel;
+namespace TExcel;
 
 /// <summary>
 /// 高性能 Excel 读取器，支持流式读取、多 Sheet、AOT 编译
