@@ -3,6 +3,7 @@
 <div align="center">
 
 [![License](https://img.shields.io/badge/license-Apache%202-4EB1BA.svg)](https://www.apache.org/licenses/LICENSE-2.0.html)
+[![NuGet](https://img.shields.io/nuget/v/TExcel.svg)](https://www.nuget.org/packages/TExcel)
 [![.NET](https://img.shields.io/badge/.NET-8.0%20%7C%2010.0-blue.svg)](https://dotnet.microsoft.com/)
 
 **轻量级、高性能、低内存占用的 Excel 读写库，支持 AOT 编译**
