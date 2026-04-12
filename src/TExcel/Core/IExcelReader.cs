@@ -54,7 +54,7 @@ public interface IExcelReader : IDisposable
     /// <param name="hasHeader">是否包含列头，默认为 true</param>
     /// <param name="cancellationToken">取消令牌</param>
     /// <returns>字典列表，键为列名（如果有列头）或列索引，值为单元格值</returns>
-    IEnumerable<IDictionary<string, object?>> ReadSheetAsDictionary(string? sheetName = null, bool hasHeader = true, CancellationToken cancellationToken = default);
+    IEnumerable<IDictionary<string, string?>> ReadSheetAsDictionary(string? sheetName = null, bool hasHeader = true, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// 异步读取指定 Sheet 的数据为字典列表（每行一个字典）
@@ -63,7 +63,7 @@ public interface IExcelReader : IDisposable
     /// <param name="hasHeader">是否包含列头，默认为 true</param>
     /// <param name="cancellationToken">取消令牌</param>
     /// <returns>字典列表的异步枚举，键为列名（如果有列头）或列索引，值为单元格值</returns>
-    IAsyncEnumerable<IDictionary<string, object?>> ReadSheetAsDictionaryAsync(string? sheetName = null, bool hasHeader = true, CancellationToken cancellationToken = default);
+    IAsyncEnumerable<IDictionary<string, string?>> ReadSheetAsDictionaryAsync(string? sheetName = null, bool hasHeader = true, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// 读取指定 Sheet 的数据为二维数组

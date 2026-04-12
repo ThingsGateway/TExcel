@@ -279,7 +279,7 @@ public class ExcelAsyncApiTests : IDisposable
 
         await Excel.SaveAsAsync(file, data);
 
-        var result = new List<IDictionary<string, object?>>();
+        var result = new List<IDictionary<string, string?>>();
         await foreach (var item in Excel.QueryAsDictionaryAsync(file))
         {
             result.Add(item);
@@ -301,7 +301,7 @@ public class ExcelAsyncApiTests : IDisposable
         await Excel.SaveAsAsync(ms, data);
         ms.Position = 0;
 
-        var result = new List<IDictionary<string, object?>>();
+        var result = new List<IDictionary<string, string?>>();
         await foreach (var item in Excel.QueryAsDictionaryAsync(ms))
         {
             result.Add(item);
@@ -321,7 +321,7 @@ public class ExcelAsyncApiTests : IDisposable
 
         await Excel.SaveAsAsync(file, data);
 
-        var result = new List<IDictionary<string, object?>>();
+        var result = new List<IDictionary<string, string?>>();
         await foreach (var item in Excel.QueryAsDictionaryAsync(file, hasHeader: false))
         {
             result.Add(item);
@@ -416,7 +416,7 @@ public class ExcelAsyncApiTests : IDisposable
         await Excel.SaveAsAsync(file, data);
 
         using var reader = new ExcelReader(file);
-        var result = new List<IDictionary<string, object?>>();
+        var result = new List<IDictionary<string, string?>>();
         await foreach (var item in reader.ReadSheetAsDictionaryAsync())
         {
             result.Add(item);

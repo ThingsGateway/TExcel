@@ -334,7 +334,7 @@ public class ExcelReaderTests : IDisposable
         };
         var filePath = CreateTestExcel(data);
 
-        var result = new List<IDictionary<string, object?>>();
+        var result = new List<IDictionary<string, string?>>();
         await foreach (var item in Excel.QueryAsDictionaryAsync(filePath))
         {
             result.Add(item);

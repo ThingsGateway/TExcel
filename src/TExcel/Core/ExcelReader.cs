@@ -100,7 +100,7 @@ public sealed class ExcelReader : IExcelReader
     }
 
     /// <inheritdoc/>
-    public IEnumerable<IDictionary<string, object?>> ReadSheetAsDictionary(string? sheetName = null, bool hasHeader = true, CancellationToken cancellationToken = default)
+    public IEnumerable<IDictionary<string, string?>> ReadSheetAsDictionary(string? sheetName = null, bool hasHeader = true, CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, nameof(ExcelWriter));
         EnsureSheetsLoaded();
@@ -112,7 +112,7 @@ public sealed class ExcelReader : IExcelReader
     }
 
     /// <inheritdoc/>
-    public async IAsyncEnumerable<IDictionary<string, object?>> ReadSheetAsDictionaryAsync(string? sheetName = null, bool hasHeader = true, [EnumeratorCancellation] CancellationToken cancellationToken = default)
+    public async IAsyncEnumerable<IDictionary<string, string?>> ReadSheetAsDictionaryAsync(string? sheetName = null, bool hasHeader = true, [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, nameof(ExcelWriter));
         EnsureSheetsLoaded();
@@ -585,7 +585,7 @@ public sealed class ExcelReader : IExcelReader
     /// <param name="hasHeader">是否包含列头行</param>
     /// <param name="cancellationToken">取消令牌</param>
     /// <returns>字典对象的延迟枚举序列</returns>
-    private IEnumerable<IDictionary<string, object?>> ReadSheetAsDictionaryInternal(ZipArchiveEntry entry, bool hasHeader, CancellationToken cancellationToken)
+    private IEnumerable<IDictionary<string, string?>> ReadSheetAsDictionaryInternal(ZipArchiveEntry entry, bool hasHeader, CancellationToken cancellationToken)
     {
         using var stream = entry.Open();
         using var reader = XmlReader.Create(stream, new XmlReaderSettings { IgnoreWhitespace = true, IgnoreComments = true });
@@ -654,7 +654,7 @@ public sealed class ExcelReader : IExcelReader
                     continue;
                 }
 
-                var result = new Dictionary<string, object?>();
+                var result = new Dictionary<string, string?>();
                 var targetHeaders = headers ?? Enumerable.Range(0, maxColumnIndex + 1).Select(i => $"Column{i + 1}").ToArray();
 
                 for (var i = 0; i <= maxColumnIndex && i < currentRowValues.Length; i++)
@@ -675,7 +675,7 @@ public sealed class ExcelReader : IExcelReader
     /// <param name="hasHeader">是否包含列头行</param>
     /// <param name="cancellationToken">取消令牌</param>
     /// <returns>字典对象的异步延迟枚举序列</returns>
-    private async IAsyncEnumerable<IDictionary<string, object?>> ReadSheetAsDictionaryInternalAsync(ZipArchiveEntry entry, bool hasHeader, [EnumeratorCancellation] CancellationToken cancellationToken)
+    private async IAsyncEnumerable<IDictionary<string, string?>> ReadSheetAsDictionaryInternalAsync(ZipArchiveEntry entry, bool hasHeader, [EnumeratorCancellation] CancellationToken cancellationToken)
     {
         using var stream = entry.Open();
         using var reader = XmlReader.Create(stream, new XmlReaderSettings { IgnoreWhitespace = true, IgnoreComments = true, Async = true });
@@ -744,7 +744,7 @@ public sealed class ExcelReader : IExcelReader
                     continue;
                 }
 
-                var result = new Dictionary<string, object?>();
+                var result = new Dictionary<string, string?>();
                 var targetHeaders = headers ?? Enumerable.Range(0, maxColumnIndex + 1).Select(i => $"Column{i + 1}").ToArray();
 
                 for (var i = 0; i <= maxColumnIndex && i < currentRowValues.Length; i++)
@@ -1016,7 +1016,7 @@ public sealed class ExcelReader : IExcelReader
     /// <param name="value">要转换的字符串值</param>
     /// <param name="targetType">目标类型，支持可空类型的底层类型解析</param>
     /// <returns>转换后的值，如果转换失败则返回目标类型的默认值</returns>
-    private static object? ConvertValue(string value, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] Type targetType)
+    public static object? ConvertValue(string value, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] Type targetType)
     {
         if (string.IsNullOrEmpty(value))
             return targetType.IsValueType ? Activator.CreateInstance(targetType) : null;

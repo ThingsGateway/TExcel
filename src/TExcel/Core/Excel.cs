@@ -280,7 +280,7 @@ public static partial class Excel
     /// <param name="sheetName">Sheet 名称，如果为 null 则读取第一个 Sheet</param>
     /// <param name="hasHeader">是否包含列头，默认为 true</param>
     /// <returns>字典列表</returns>
-    public static IEnumerable<IDictionary<string, object?>> QueryAsDictionary(string path, string? sheetName = null, bool hasHeader = true)
+    public static IEnumerable<IDictionary<string, string?>> QueryAsDictionary(string path, string? sheetName = null, bool hasHeader = true)
     {
         using var reader = new ExcelReader(path);
         foreach (var item in reader.ReadSheetAsDictionary(sheetName, hasHeader))
@@ -294,7 +294,7 @@ public static partial class Excel
     /// <param name="sheetName">Sheet 名称，如果为 null 则读取第一个 Sheet</param>
     /// <param name="hasHeader">是否包含列头，默认为 true</param>
     /// <returns>字典列表</returns>
-    public static IEnumerable<IDictionary<string, object?>> QueryAsDictionary(Stream stream, string? sheetName = null, bool hasHeader = true)
+    public static IEnumerable<IDictionary<string, string?>> QueryAsDictionary(Stream stream, string? sheetName = null, bool hasHeader = true)
     {
         using var reader = new ExcelReader(stream);
         foreach (var item in reader.ReadSheetAsDictionary(sheetName, hasHeader))
@@ -309,7 +309,7 @@ public static partial class Excel
     /// <param name="hasHeader">是否包含列头，默认为 true</param>
     /// <param name="cancellationToken">取消令牌</param>
     /// <returns>字典列表的异步枚举</returns>
-    public static async IAsyncEnumerable<IDictionary<string, object?>> QueryAsDictionaryAsync(string path, string? sheetName = null, bool hasHeader = true, [EnumeratorCancellation] CancellationToken cancellationToken = default)
+    public static async IAsyncEnumerable<IDictionary<string, string?>> QueryAsDictionaryAsync(string path, string? sheetName = null, bool hasHeader = true, [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
         using var reader = new ExcelReader(path);
         await foreach (var item in reader.ReadSheetAsDictionaryAsync(sheetName, hasHeader, cancellationToken).ConfigureAwait(false))
@@ -324,7 +324,7 @@ public static partial class Excel
     /// <param name="hasHeader">是否包含列头，默认为 true</param>
     /// <param name="cancellationToken">取消令牌</param>
     /// <returns>字典列表的异步枚举</returns>
-    public static async IAsyncEnumerable<IDictionary<string, object?>> QueryAsDictionaryAsync(Stream stream, string? sheetName = null, bool hasHeader = true, [EnumeratorCancellation] CancellationToken cancellationToken = default)
+    public static async IAsyncEnumerable<IDictionary<string, string?>> QueryAsDictionaryAsync(Stream stream, string? sheetName = null, bool hasHeader = true, [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
         using var reader = new ExcelReader(stream);
         await foreach (var item in reader.ReadSheetAsDictionaryAsync(sheetName, hasHeader, cancellationToken).ConfigureAwait(false))

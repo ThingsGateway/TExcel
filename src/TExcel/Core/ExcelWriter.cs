@@ -808,6 +808,7 @@ public sealed class ExcelWriter : IExcelWriter
         WriteRels();
         WriteWorkbook();
         WriteWorkbookRels();
+        WriteStyles();
         WriteSharedStrings();
     }
 
@@ -820,6 +821,7 @@ public sealed class ExcelWriter : IExcelWriter
         await WriteRelsAsync().ConfigureAwait(false);
         await WriteWorkbookAsync().ConfigureAwait(false);
         await WriteWorkbookRelsAsync().ConfigureAwait(false);
+        await WriteStylesAsync().ConfigureAwait(false);
         await WriteSharedStringsAsync().ConfigureAwait(false);
     }
 
@@ -924,7 +926,7 @@ public sealed class ExcelWriter : IExcelWriter
 
         var sb = new StringBuilder(512);
         sb.Append("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>");
-        sb.Append($"<workbook xmlns=\"{Internal.OpenXmlConstants.NamespaceSpreadsheetMl}\" xmlns:r=\"{Internal.OpenXmlConstants.NamespaceRelationships}\">");
+        sb.Append($"<workbook xmlns=\"{Internal.OpenXmlConstants.NamespaceSpreadsheetMl}\" xmlns:r=\"{Internal.OpenXmlConstants.NamespaceRelationshipsDocument}\">");
         sb.Append("<sheets>");
 
         for (var i = 0; i < _sheets.Count; i++)
@@ -948,7 +950,7 @@ public sealed class ExcelWriter : IExcelWriter
 
         var sb = new StringBuilder(512);
         sb.Append("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>");
-        sb.Append($"<workbook xmlns=\"{Internal.OpenXmlConstants.NamespaceSpreadsheetMl}\" xmlns:r=\"{Internal.OpenXmlConstants.NamespaceRelationships}\">");
+        sb.Append($"<workbook xmlns=\"{Internal.OpenXmlConstants.NamespaceSpreadsheetMl}\" xmlns:r=\"{Internal.OpenXmlConstants.NamespaceRelationshipsDocument}\">");
         sb.Append("<sheets>");
 
         for (var i = 0; i < _sheets.Count; i++)
@@ -1055,6 +1057,28 @@ public sealed class ExcelWriter : IExcelWriter
         using var writer = new StreamWriter(stream, Encoding.UTF8, BufferSize, true);
 
         await _sharedStrings.WriteToAsync(writer).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// 写入 xl/styles.xml 文件
+    /// </summary>
+    private void WriteStyles()
+    {
+        var entry = _zipArchive!.CreateEntry(Internal.OpenXmlConstants.StylesXml, CompressionLevel.Fastest);
+        using var stream = entry.Open();
+        var content = Internal.OpenXmlConstants.StylesXmlContent;
+        stream.Write(content);
+    }
+
+    /// <summary>
+    /// 异步写入 xl/styles.xml 文件
+    /// </summary>
+    private async ValueTask WriteStylesAsync()
+    {
+        var entry = _zipArchive!.CreateEntry(Internal.OpenXmlConstants.StylesXml, CompressionLevel.Fastest);
+        using var stream = entry.Open();
+        var content = Internal.OpenXmlConstants.StylesXmlContent;
+        await stream.WriteAsync(content).ConfigureAwait(false);
     }
 
     /// <summary>

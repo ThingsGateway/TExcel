@@ -81,6 +81,11 @@ internal static class OpenXmlConstants
     public const string NamespaceRelationships = "http://schemas.openxmlformats.org/package/2006/relationships";
 
     /// <summary>
+    /// Office 文档关系命名空间 URI，用于 workbook.xml 中的 xmlns:r 属性
+    /// </summary>
+    public const string NamespaceRelationshipsDocument = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+
+    /// <summary>
     /// 内容类型命名空间 URI，用于 [Content_Types].xml 文件
     /// </summary>
     public const string NamespaceContentTypes = "http://schemas.openxmlformats.org/package/2006/content-types";
@@ -161,7 +166,7 @@ internal static class OpenXmlConstants
     /// <summary>
     /// xl/styles.xml 文件的默认内容，包含最小化的样式定义（默认字体 Calibri 11pt、无填充、无边框）
     /// </summary>
-    public static ReadOnlySpan<byte> StylesXmlContent => """
+    public static ReadOnlyMemory<byte> StylesXmlContent => """
         <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
         <styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
         <fonts count="1"><font><sz val="11"/><name val="Calibri"/></font></fonts>
@@ -170,5 +175,5 @@ internal static class OpenXmlConstants
         <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
         <cellXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/></cellXfs>
         </styleSheet>
-        """u8;
+        """u8.ToArray();
 }

@@ -198,7 +198,7 @@ public class ExcelBenchmark
     #region Dictionary Read Benchmarks
 
     [Benchmark(Description = "TExcel - Read as Dictionary 10,000 rows")]
-    public List<IDictionary<string, object?>> TUtility_Read_Dictionary()
+    public List<IDictionary<string, string?>> TUtility_Read_Dictionary()
     {
         return Excel.QueryAsDictionary(_tutilityMediumFile).ToList();
     }
