@@ -26,16 +26,16 @@
 
 		</NoWarn>
 
-		<TExcelVersion>1.9.42</TExcelVersion>
+		<TExcelVersion>1.9.44</TExcelVersion>
 
-		<TUtilityVersion>1.9.40</TUtilityVersion>
+		<TUtilityVersion>1.9.54</TUtilityVersion>
 		<TUtilityAnalyzerVersion>1.9.2</TUtilityAnalyzerVersion>
 		
 		<LangVersion>preview</LangVersion>
 		<ImplicitUsings>enable</ImplicitUsings>
 		<Nullable>enable</Nullable>
-		<NET10Version>10.0.5</NET10Version>
-		<NET8Version>8.0.25</NET8Version>
+		<NET10Version>10.0.6</NET10Version>
+		<NET8Version>8.0.26</NET8Version>
 		<SatelliteResourceLanguages>zh-Hans;en-US</SatelliteResourceLanguages>
 
 	</PropertyGroup>
