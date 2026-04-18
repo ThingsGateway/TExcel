@@ -8,11 +8,13 @@
 //  QQ群：605534569
 //------------------------------------------------------------------------------
 
+using System.Text;
+
 namespace TExcel.Internal;
 
 /// <summary>
 /// 单元格引用辅助类，提供列名转换和单元格引用生成功能。
-/// 使用缓存优化高频调用的单元格引用生成，减少字符串分配
+/// 使用栈上分配避免 GC 压力
 /// </summary>
 internal static class CellReferenceHelper
 {
@@ -22,31 +24,13 @@ internal static class CellReferenceHelper
     private const int MaxCachedColumns = 256;
 
     /// <summary>
-    /// 最大缓存行数（65536行）
-    /// </summary>
-    private const int MaxCachedRows = 65536;
-
-    /// <summary>
     /// 缓存的列名数组，索引为列索引（0-255），值为列名（A-IV）
     /// </summary>
     private static readonly string[] s_cachedColumnNames = new string[MaxCachedColumns];
 
     /// <summary>
-    /// 缓存的单元格引用二维数组，第一维为行索引，第二维为列索引
-    /// </summary>
-#pragma warning disable CA1814 // 与多维数组相比，首选使用交错数组
-    private static readonly string[,] s_cachedCellReferences = new string[MaxCachedRows, MaxCachedColumns];
-#pragma warning restore CA1814 // 与多维数组相比，首选使用交错数组
-
-    /// <summary>
-    /// 缓存访问锁对象，用于线程安全的缓存写入
-    /// </summary>
-    private static readonly object s_cacheLock = new();
-
-    /// <summary>
     /// 获取单元格引用字符串（如 A1, B2, AA100 等）。
-    /// 对于常用区域（行 0-65535，列 0-255），使用缓存避免重复字符串分配。
-    /// 使用双重检查锁定模式确保线程安全
+    /// 使用栈上分配避免 GC 压力
     /// </summary>
     /// <param name="rowIndex">行索引（从0开始）</param>
     /// <param name="columnIndex">列索引（从0开始）</param>
@@ -54,25 +38,9 @@ internal static class CellReferenceHelper
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static string GetCellReference(int rowIndex, int columnIndex)
     {
-        if (rowIndex >= 0 && rowIndex < MaxCachedRows && columnIndex >= 0 && columnIndex < MaxCachedColumns)
-        {
-            var cached = s_cachedCellReferences[rowIndex, columnIndex];
-            if (cached != null)
-                return cached;
-
-            lock (s_cacheLock)
-            {
-                cached = s_cachedCellReferences[rowIndex, columnIndex];
-                if (cached != null)
-                    return cached;
-
-                cached = $"{GetColumnName(columnIndex)}{rowIndex + 1}";
-                s_cachedCellReferences[rowIndex, columnIndex] = cached;
-                return cached;
-            }
-        }
-
-        return $"{GetColumnName(columnIndex)}{rowIndex + 1}";
+        Span<char> buffer = stackalloc char[10];
+        var length = FormatCellReference(rowIndex, columnIndex, buffer);
+        return new string(buffer.Slice(0, length));
     }
 
     /// <summary>
@@ -109,18 +77,92 @@ internal static class CellReferenceHelper
         if (columnIndex < 0)
             throw new ArgumentOutOfRangeException(nameof(columnIndex), "列索引不能为负数");
 
-        var columnName = new char[3];
+        Span<char> buffer = stackalloc char[3];
+        var length = FormatColumnName(columnIndex, buffer);
+        return new string(buffer.Slice(0, length));
+    }
+
+    /// <summary>
+    /// 将列索引格式化为 Excel 列名并写入目标 Span。
+    /// 使用26进制转换，A=1, B=2, ..., Z=26, AA=27, AB=28, ...
+    /// </summary>
+    /// <param name="columnIndex">列索引（从0开始）</param>
+    /// <param name="destination">目标缓冲区，至少需要3个字符</param>
+    /// <returns>写入的字符数</returns>
+    /// <exception cref="ArgumentOutOfRangeException">列索引为负数或缓冲区不足</exception>
+    public static int FormatColumnName(int columnIndex, Span<char> destination)
+    {
+        if (columnIndex < 0)
+            throw new ArgumentOutOfRangeException(nameof(columnIndex), "列索引不能为负数");
+
+        if (destination.Length < 3)
+            throw new ArgumentOutOfRangeException(nameof(destination), "缓冲区至少需要3个字符");
+
         var index = 2;
         columnIndex++;
 
         while (columnIndex > 0)
         {
             var remainder = (columnIndex - 1) % 26;
-            columnName[index--] = (char)('A' + remainder);
+            destination[index--] = (char)('A' + remainder);
             columnIndex = (columnIndex - 1) / 26;
         }
 
-        return new string(columnName, index + 1, 2 - index);
+        var start = index + 1;
+        var length = 3 - start;
+
+        if (start > 0)
+        {
+            destination.Slice(start, length).CopyTo(destination);
+        }
+
+        return length;
+    }
+
+    /// <summary>
+    /// 将单元格引用格式化并写入目标 Span。
+    /// 格式如：A1, B2, AA100 等。
+    /// </summary>
+    /// <param name="rowIndex">行索引（从0开始）</param>
+    /// <param name="columnIndex">列索引（从0开始）</param>
+    /// <param name="destination">目标缓冲区，至少需要10个字符（3位列名+7位行号）</param>
+    /// <returns>写入的字符数</returns>
+    /// <exception cref="ArgumentOutOfRangeException">索引为负数或缓冲区不足</exception>
+    public static int FormatCellReference(int rowIndex, int columnIndex, Span<char> destination)
+    {
+        if (rowIndex < 0)
+            throw new ArgumentOutOfRangeException(nameof(rowIndex), "行索引不能为负数");
+
+        if (columnIndex < 0)
+            throw new ArgumentOutOfRangeException(nameof(columnIndex), "列索引不能为负数");
+
+        if (destination.Length < 10)
+            throw new ArgumentOutOfRangeException(nameof(destination), "缓冲区至少需要10个字符");
+
+        var columnNameLength = FormatColumnName(columnIndex, destination);
+        var rowNumber = rowIndex + 1;
+
+        if (!rowNumber.TryFormat(destination.Slice(columnNameLength), out var rowLength))
+        {
+            throw new ArgumentOutOfRangeException(nameof(rowIndex), "行号格式化失败");
+        }
+
+        return columnNameLength + rowLength;
+    }
+
+    /// <summary>
+    /// 将单元格引用追加到 StringBuilder。
+    /// 使用栈上分配避免 GC 压力
+    /// </summary>
+    /// <param name="sb">目标 StringBuilder</param>
+    /// <param name="rowIndex">行索引（从0开始）</param>
+    /// <param name="columnIndex">列索引（从0开始）</param>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static void AppendCellReference(StringBuilder sb, int rowIndex, int columnIndex)
+    {
+        Span<char> buffer = stackalloc char[10];
+        var length = FormatCellReference(rowIndex, columnIndex, buffer);
+        sb.Append(buffer.Slice(0, length));
     }
 
     /// <summary>
@@ -244,5 +286,97 @@ internal static class CellReferenceHelper
 
         rowIndex--;
         columnIndex--;
+    }
+
+    /// <summary>
+    /// 解析 Excel 单元格引用，输出行索引和列索引。
+    /// 支持 ReadOnlySpan，避免字符串分配。
+    /// </summary>
+    /// <param name="cellReference">Excel 单元格引用</param>
+    /// <param name="rowIndex">输出行索引（从0开始）</param>
+    /// <param name="columnIndex">输出列索引（从0开始）</param>
+    /// <returns>是否解析成功</returns>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static bool TryParseCellReference(ReadOnlySpan<char> cellReference, out int rowIndex, out int columnIndex)
+    {
+        rowIndex = 0;
+        columnIndex = 0;
+
+        if (cellReference.IsEmpty)
+            return false;
+
+        var i = 0;
+
+        while (i < cellReference.Length)
+        {
+            var c = cellReference[i];
+            if (c is >= 'A' and <= 'Z')
+            {
+                columnIndex = columnIndex * 26 + (c - 'A' + 1);
+                i++;
+            }
+            else if (c is >= 'a' and <= 'z')
+            {
+                columnIndex = columnIndex * 26 + (c - 'a' + 1);
+                i++;
+            }
+            else
+            {
+                break;
+            }
+        }
+
+        if (i == 0 || i >= cellReference.Length)
+            return false;
+
+        if (!int.TryParse(cellReference.Slice(i), out rowIndex))
+            return false;
+
+        rowIndex--;
+        columnIndex--;
+        return true;
+    }
+
+    /// <summary>
+    /// 解析 Excel 单元格引用，仅输出列索引（跳过行号解析）。
+    /// 优化版本，用于只需要列索引的场景。
+    /// </summary>
+    /// <param name="cellReference">Excel 单元格引用</param>
+    /// <param name="columnIndex">输出列索引（从0开始）</param>
+    /// <returns>是否解析成功</returns>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static bool TryParseColumnIndex(ReadOnlySpan<char> cellReference, out int columnIndex)
+    {
+        columnIndex = 0;
+
+        if (cellReference.IsEmpty)
+            return false;
+
+        var i = 0;
+
+        while (i < cellReference.Length)
+        {
+            var c = cellReference[i];
+            if (c is >= 'A' and <= 'Z')
+            {
+                columnIndex = columnIndex * 26 + (c - 'A' + 1);
+                i++;
+            }
+            else if (c is >= 'a' and <= 'z')
+            {
+                columnIndex = columnIndex * 26 + (c - 'a' + 1);
+                i++;
+            }
+            else
+            {
+                break;
+            }
+        }
+
+        if (i == 0)
+            return false;
+
+        columnIndex--;
+        return true;
     }
 }

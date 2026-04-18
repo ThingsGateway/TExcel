@@ -22,6 +22,8 @@ namespace TExcel;
 /// </summary>
 public sealed class ExcelReader : IExcelReader
 {
+    private static readonly string[] s_boolStrings = ["False", "True"];
+
     private readonly Stream _stream;
     private readonly bool _leaveOpen;
     private ZipArchive? _zipArchive;
@@ -350,11 +352,8 @@ public sealed class ExcelReader : IExcelReader
 
             if (reader.NodeType == XmlNodeType.Element && reader.LocalName == "row")
             {
-                var rowAttr = reader.GetAttribute("r");
-                if (rowAttr != null && int.TryParse(rowAttr, out var row))
-                    currentRowIndex = row - 1;
-                else
-                    currentRowIndex++;
+                var rowNum = TryReadRowNumber(reader);
+                currentRowIndex = rowNum.HasValue ? rowNum.Value - 1 : currentRowIndex + 1;
 
                 currentColumnIndex = -1;
                 currentRowValues = null;
@@ -362,10 +361,8 @@ public sealed class ExcelReader : IExcelReader
             }
             else if (reader.NodeType == XmlNodeType.Element && reader.LocalName == "c")
             {
-                var cellRef = reader.GetAttribute("r");
-                if (!string.IsNullOrEmpty(cellRef))
+                if (TryReadCellAttributes(reader, out _, out var cellType, out var col))
                 {
-                    Internal.CellReferenceHelper.ParseCellReference(cellRef, out var row, out var col);
                     currentColumnIndex = col;
                     if (currentRowValues == null || col >= currentRowValues.Length)
                     {
@@ -380,7 +377,6 @@ public sealed class ExcelReader : IExcelReader
                     currentColumnIndex++;
                 }
 
-                var cellType = reader.GetAttribute("t");
                 var stringValue = ReadCellValue(reader, cellType);
 
                 if (currentRowValues != null && currentColumnIndex < currentRowValues.Length)
@@ -490,11 +486,8 @@ public sealed class ExcelReader : IExcelReader
 
             if (reader.NodeType == XmlNodeType.Element && reader.LocalName == "row")
             {
-                var rowAttr = reader.GetAttribute("r");
-                if (rowAttr != null && int.TryParse(rowAttr, out var row))
-                    currentRowIndex = row - 1;
-                else
-                    currentRowIndex++;
+                var rowNum = TryReadRowNumber(reader);
+                currentRowIndex = rowNum.HasValue ? rowNum.Value - 1 : currentRowIndex + 1;
 
                 currentColumnIndex = -1;
                 currentRowValues = null;
@@ -502,10 +495,8 @@ public sealed class ExcelReader : IExcelReader
             }
             else if (reader.NodeType == XmlNodeType.Element && reader.LocalName == "c")
             {
-                var cellRef = reader.GetAttribute("r");
-                if (!string.IsNullOrEmpty(cellRef))
+                if (TryReadCellAttributes(reader, out _, out var cellType, out var col))
                 {
-                    Internal.CellReferenceHelper.ParseCellReference(cellRef, out var row, out var col);
                     currentColumnIndex = col;
                     if (currentRowValues == null || col >= currentRowValues.Length)
                     {
@@ -518,9 +509,9 @@ public sealed class ExcelReader : IExcelReader
                 else
                 {
                     currentColumnIndex++;
+                    cellType = null;
                 }
 
-                var cellType = reader.GetAttribute("t");
                 var stringValue = await ReadCellValueAsync(reader, cellType).ConfigureAwait(false);
 
                 if (currentRowValues != null && currentColumnIndex < currentRowValues.Length)
@@ -602,11 +593,8 @@ public sealed class ExcelReader : IExcelReader
 
             if (reader.NodeType == XmlNodeType.Element && reader.LocalName == "row")
             {
-                var rowAttr = reader.GetAttribute("r");
-                if (rowAttr != null && int.TryParse(rowAttr, out var row))
-                    currentRowIndex = row - 1;
-                else
-                    currentRowIndex++;
+                var rowNum = TryReadRowNumber(reader);
+                currentRowIndex = rowNum.HasValue ? rowNum.Value - 1 : currentRowIndex + 1;
 
                 currentColumnIndex = -1;
                 currentRowValues = null;
@@ -614,10 +602,8 @@ public sealed class ExcelReader : IExcelReader
             }
             else if (reader.NodeType == XmlNodeType.Element && reader.LocalName == "c")
             {
-                var cellRef = reader.GetAttribute("r");
-                if (!string.IsNullOrEmpty(cellRef))
+                if (TryReadCellAttributes(reader, out _, out var cellType, out var col))
                 {
-                    Internal.CellReferenceHelper.ParseCellReference(cellRef, out var row, out var col);
                     currentColumnIndex = col;
                     if (currentRowValues == null || col >= currentRowValues.Length)
                     {
@@ -630,9 +616,9 @@ public sealed class ExcelReader : IExcelReader
                 else
                 {
                     currentColumnIndex++;
+                    cellType = null;
                 }
 
-                var cellType = reader.GetAttribute("t");
                 var stringValue = ReadCellValue(reader, cellType);
 
                 if (currentRowValues != null && currentColumnIndex < currentRowValues.Length)
@@ -675,15 +661,26 @@ public sealed class ExcelReader : IExcelReader
     /// <param name="hasHeader">是否包含列头行</param>
     /// <param name="cancellationToken">取消令牌</param>
     /// <returns>字典对象的异步延迟枚举序列</returns>
-    private async IAsyncEnumerable<IDictionary<string, string?>> ReadSheetAsDictionaryInternalAsync(ZipArchiveEntry entry, bool hasHeader, [EnumeratorCancellation] CancellationToken cancellationToken)
+    private async IAsyncEnumerable<IDictionary<string, string?>> ReadSheetAsDictionaryInternalAsync(
+        ZipArchiveEntry entry,
+        bool hasHeader,
+        [EnumeratorCancellation] CancellationToken cancellationToken)
     {
         using var stream = entry.Open();
-        using var reader = XmlReader.Create(stream, new XmlReaderSettings { IgnoreWhitespace = true, IgnoreComments = true, Async = true });
+        using var reader = XmlReader.Create(stream, new XmlReaderSettings
+        {
+            IgnoreWhitespace = true,
+            IgnoreComments = true,
+            Async = true
+        });
 
         var currentRowIndex = -1;
         var currentColumnIndex = -1;
+
         string?[]? currentRowValues = null;
         string[]? headers = null;
+        string[]? fallbackHeaders = null;
+
         var maxColumnIndex = -1;
 
         while (await reader.ReadAsync().ConfigureAwait(false))
@@ -692,11 +689,8 @@ public sealed class ExcelReader : IExcelReader
 
             if (reader.NodeType == XmlNodeType.Element && reader.LocalName == "row")
             {
-                var rowAttr = reader.GetAttribute("r");
-                if (rowAttr != null && int.TryParse(rowAttr, out var row))
-                    currentRowIndex = row - 1;
-                else
-                    currentRowIndex++;
+                var rowNum = TryReadRowNumber(reader);
+                currentRowIndex = rowNum.HasValue ? rowNum.Value - 1 : currentRowIndex + 1;
 
                 currentColumnIndex = -1;
                 currentRowValues = null;
@@ -704,29 +698,42 @@ public sealed class ExcelReader : IExcelReader
             }
             else if (reader.NodeType == XmlNodeType.Element && reader.LocalName == "c")
             {
-                var cellRef = reader.GetAttribute("r");
-                if (!string.IsNullOrEmpty(cellRef))
+                if (TryReadCellAttributes(reader, out _, out var cellType, out var col))
                 {
-                    Internal.CellReferenceHelper.ParseCellReference(cellRef, out var row, out var col);
                     currentColumnIndex = col;
-                    if (currentRowValues == null || col >= currentRowValues.Length)
+
+                    if (currentRowValues == null)
                     {
-                        var newArray = new string?[Math.Max(col + 1, 16)];
-                        if (currentRowValues != null)
-                            Array.Copy(currentRowValues, newArray, currentRowValues.Length);
+                        currentRowValues = new string?[Math.Max(col + 1, 16)];
+                    }
+                    else if (col >= currentRowValues.Length)
+                    {
+                        var newLen = currentRowValues.Length;
+                        while (newLen <= col)
+                            newLen <<= 1;
+
+                        var newArray = new string?[newLen];
+                        Array.Copy(currentRowValues, newArray, currentRowValues.Length);
                         currentRowValues = newArray;
                     }
                 }
                 else
                 {
                     currentColumnIndex++;
+                    if (currentRowValues == null)
+                        currentRowValues = new string?[16];
+                    else if (currentColumnIndex >= currentRowValues.Length)
+                    {
+                        var newArray = new string?[currentRowValues.Length << 1];
+                        Array.Copy(currentRowValues, newArray, currentRowValues.Length);
+                        currentRowValues = newArray;
+                    }
+                    cellType = null;
                 }
 
-                var cellType = reader.GetAttribute("t");
-                var stringValue = await ReadCellValueAsync(reader, cellType).ConfigureAwait(false);
+                var value = await ReadCellValueAsync(reader, cellType).ConfigureAwait(false);
 
-                if (currentRowValues != null && currentColumnIndex < currentRowValues.Length)
-                    currentRowValues[currentColumnIndex] = stringValue;
+                currentRowValues[currentColumnIndex] = value;
 
                 if (currentColumnIndex > maxColumnIndex)
                     maxColumnIndex = currentColumnIndex;
@@ -736,23 +743,40 @@ public sealed class ExcelReader : IExcelReader
                 if (currentRowValues == null)
                     continue;
 
+                var columnCount = maxColumnIndex + 1;
+
+                // Header 行
                 if (hasHeader && currentRowIndex == 0)
                 {
-                    headers = new string[maxColumnIndex + 1];
-                    for (var i = 0; i <= maxColumnIndex; i++)
+                    headers = new string[columnCount];
+                    for (int i = 0; i < columnCount; i++)
                         headers[i] = currentRowValues[i] ?? $"Column{i + 1}";
                     continue;
                 }
 
-                var result = new Dictionary<string, string?>();
-                var targetHeaders = headers ?? Enumerable.Range(0, maxColumnIndex + 1).Select(i => $"Column{i + 1}").ToArray();
-
-                for (var i = 0; i <= maxColumnIndex && i < currentRowValues.Length; i++)
+                // fallback header 只创建一次
+                if (headers == null)
                 {
-                    result[targetHeaders[i]] = currentRowValues[i];
+                    if (fallbackHeaders == null || fallbackHeaders.Length < columnCount)
+                    {
+                        fallbackHeaders = new string[columnCount];
+                        for (int i = 0; i < columnCount; i++)
+                            fallbackHeaders[i] = $"Column{i + 1}";
+                    }
                 }
 
-                yield return result;
+                var targetHeaders = headers ?? fallbackHeaders!;
+
+                // 关键优化：预设容量
+                var dict = new Dictionary<string, string?>(columnCount);
+
+                for (int i = 0; i < columnCount; i++)
+                {
+                    dict[targetHeaders[i]] =
+                        i < currentRowValues.Length ? currentRowValues[i] : null;
+                }
+
+                yield return dict;
             }
         }
     }
@@ -781,11 +805,8 @@ public sealed class ExcelReader : IExcelReader
 
             if (reader.NodeType == XmlNodeType.Element && reader.LocalName == "row")
             {
-                var rowAttr = reader.GetAttribute("r");
-                if (rowAttr != null && int.TryParse(rowAttr, out var row))
-                    currentRowIndex = row - 1;
-                else
-                    currentRowIndex++;
+                var rowNum = TryReadRowNumber(reader);
+                currentRowIndex = rowNum.HasValue ? rowNum.Value - 1 : currentRowIndex + 1;
 
                 currentColumnIndex = -1;
                 currentRowValues = null;
@@ -793,10 +814,8 @@ public sealed class ExcelReader : IExcelReader
             }
             else if (reader.NodeType == XmlNodeType.Element && reader.LocalName == "c")
             {
-                var cellRef = reader.GetAttribute("r");
-                if (!string.IsNullOrEmpty(cellRef))
+                if (TryReadCellAttributes(reader, out _, out var cellType, out var col))
                 {
-                    Internal.CellReferenceHelper.ParseCellReference(cellRef, out var row, out var col);
                     currentColumnIndex = col;
                     if (currentRowValues == null || col >= currentRowValues.Length)
                     {
@@ -809,9 +828,9 @@ public sealed class ExcelReader : IExcelReader
                 else
                 {
                     currentColumnIndex++;
+                    cellType = null;
                 }
 
-                var cellType = reader.GetAttribute("t");
                 var stringValue = ReadCellValue(reader, cellType);
 
                 if (currentRowValues != null && currentColumnIndex < currentRowValues.Length)
@@ -861,11 +880,8 @@ public sealed class ExcelReader : IExcelReader
 
             if (reader.NodeType == XmlNodeType.Element && reader.LocalName == "row")
             {
-                var rowAttr = reader.GetAttribute("r");
-                if (rowAttr != null && int.TryParse(rowAttr, out var row))
-                    currentRowIndex = row - 1;
-                else
-                    currentRowIndex++;
+                var rowNum = TryReadRowNumber(reader);
+                currentRowIndex = rowNum.HasValue ? rowNum.Value - 1 : currentRowIndex + 1;
 
                 currentColumnIndex = -1;
                 currentRowValues = null;
@@ -873,10 +889,8 @@ public sealed class ExcelReader : IExcelReader
             }
             else if (reader.NodeType == XmlNodeType.Element && reader.LocalName == "c")
             {
-                var cellRef = reader.GetAttribute("r");
-                if (!string.IsNullOrEmpty(cellRef))
+                if (TryReadCellAttributes(reader, out _, out var cellType, out var col))
                 {
-                    Internal.CellReferenceHelper.ParseCellReference(cellRef, out var row, out var col);
                     currentColumnIndex = col;
                     if (currentRowValues == null || col >= currentRowValues.Length)
                     {
@@ -889,9 +903,9 @@ public sealed class ExcelReader : IExcelReader
                 else
                 {
                     currentColumnIndex++;
+                    cellType = null;
                 }
 
-                var cellType = reader.GetAttribute("t");
                 var stringValue = await ReadCellValueAsync(reader, cellType).ConfigureAwait(false);
 
                 if (currentRowValues != null && currentColumnIndex < currentRowValues.Length)
@@ -918,6 +932,78 @@ public sealed class ExcelReader : IExcelReader
     }
 
     /// <summary>
+    /// 高效读取单元格属性，避免不必要的字符串分配。
+    /// 使用属性遍历而非多次 GetAttribute 调用
+    /// </summary>
+    /// <param name="reader">XML 读取器，当前位置在 &lt;c&gt; 元素</param>
+    /// <param name="cellRef">输出单元格引用（如 "A1"）</param>
+    /// <param name="cellType">输出单元格类型（如 "s"、"b"）</param>
+    /// <param name="columnIndex">输出列索引（从0开始）</param>
+    /// <returns>是否成功读取到单元格引用</returns>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static bool TryReadCellAttributes(XmlReader reader, out string? cellRef, out string? cellType, out int columnIndex)
+    {
+        cellRef = null;
+        cellType = null;
+        columnIndex = -1;
+
+        if (reader.AttributeCount == 0)
+            return false;
+
+        var hasCellRef = false;
+
+        if (reader.MoveToFirstAttribute())
+        {
+            do
+            {
+                var name = reader.Name;
+                if (name == "r")
+                {
+                    cellRef = reader.Value;
+                    hasCellRef = Internal.CellReferenceHelper.TryParseColumnIndex(cellRef, out columnIndex);
+                }
+                else if (name == "t")
+                {
+                    cellType = reader.Value;
+                }
+            } while (reader.MoveToNextAttribute());
+
+            reader.MoveToElement();
+        }
+
+        return hasCellRef;
+    }
+
+    /// <summary>
+    /// 高效读取行号属性
+    /// </summary>
+    /// <param name="reader">XML 读取器，当前位置在 &lt;row&gt; 元素</param>
+    /// <returns>行号（从1开始），如果没有则返回 null</returns>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static int? TryReadRowNumber(XmlReader reader)
+    {
+        if (reader.AttributeCount == 0)
+            return null;
+
+        if (reader.MoveToFirstAttribute())
+        {
+            do
+            {
+                if (reader.Name == "r")
+                {
+                    var value = reader.Value;
+                    reader.MoveToElement();
+                    return int.TryParse(value, out var row) ? row : null;
+                }
+            } while (reader.MoveToNextAttribute());
+
+            reader.MoveToElement();
+        }
+
+        return null;
+    }
+
+    /// <summary>
     /// 同步读取单元格的值。根据单元格类型（cellType）处理不同类型的数据：
     /// <list type="bullet">
     ///   <item>"s" - 共享字符串类型，从共享字符串表中查找</item>
@@ -930,20 +1016,18 @@ public sealed class ExcelReader : IExcelReader
     /// <returns>单元格的字符串值，空单元格返回 null</returns>
     private string? ReadCellValue(XmlReader reader, string? cellType)
     {
-        var depth = reader.Depth;
-        string? value = null;
-
         if (reader.IsEmptyElement)
             return null;
 
-        while (reader.Read())
-        {
-            if (reader.NodeType == XmlNodeType.EndElement && reader.LocalName == "c" && reader.Depth == depth)
-                break;
+        string? value = null;
 
-            if (reader.NodeType == XmlNodeType.Element && reader.LocalName == "v")
+        using var subReader = reader.ReadSubtree();
+        while (subReader.Read())
+        {
+            if (subReader.NodeType == XmlNodeType.Element && subReader.LocalName == "v")
             {
-                value = reader.ReadString();
+                value = subReader.ReadElementContentAsString();
+                break;
             }
         }
 
@@ -958,7 +1042,7 @@ public sealed class ExcelReader : IExcelReader
         }
 
         if (cellType == "b")
-            return value == "1" ? "True" : "False";
+            return s_boolStrings[value == "1" ? 1 : 0];
 
         return value;
     }
@@ -976,20 +1060,18 @@ public sealed class ExcelReader : IExcelReader
     /// <returns>单元格的字符串值，空单元格返回 null</returns>
     private async ValueTask<string?> ReadCellValueAsync(XmlReader reader, string? cellType)
     {
-        var depth = reader.Depth;
-        string? value = null;
-
         if (reader.IsEmptyElement)
             return null;
 
-        while (await reader.ReadAsync().ConfigureAwait(false))
-        {
-            if (reader.NodeType == XmlNodeType.EndElement && reader.LocalName == "c" && reader.Depth == depth)
-                break;
+        string? value = null;
 
-            if (reader.NodeType == XmlNodeType.Element && reader.LocalName == "v")
+        using var subReader = reader.ReadSubtree();
+        while (await subReader.ReadAsync().ConfigureAwait(false))
+        {
+            if (subReader.NodeType == XmlNodeType.Element && subReader.LocalName == "v")
             {
-                value = reader.ReadString();
+                value = await subReader.ReadElementContentAsStringAsync().ConfigureAwait(false);
+                break;
             }
         }
 
@@ -1004,7 +1086,7 @@ public sealed class ExcelReader : IExcelReader
         }
 
         if (cellType == "b")
-            return value == "1" ? "True" : "False";
+            return s_boolStrings[value == "1" ? 1 : 0];
 
         return value;
     }

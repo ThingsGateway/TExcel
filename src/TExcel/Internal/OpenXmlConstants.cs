@@ -141,6 +141,191 @@ internal static class OpenXmlConstants
     public const string ContentTypeRels = "application/vnd.openxmlformats-package.relationships+xml";
 
     /// <summary>
+    /// XML 声明
+    /// </summary>
+    public const string XmlDeclaration = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>";
+
+    /// <summary>
+    /// Worksheet 开始标签（包含命名空间和 sheetData 开始）
+    /// </summary>
+    public const string WorksheetStart = "<worksheet xmlns=\"" + NamespaceSpreadsheetMl + "\"><sheetData>";
+
+    /// <summary>
+    /// Worksheet 结束标签
+    /// </summary>
+    public const string WorksheetEnd = "</sheetData></worksheet>";
+
+    /// <summary>
+    /// Types 开始标签
+    /// </summary>
+    public const string TypesStart = "<Types xmlns=\"" + NamespaceContentTypes + "\">";
+
+    /// <summary>
+    /// Types 结束标签
+    /// </summary>
+    public const string TypesEnd = "</Types>";
+
+    /// <summary>
+    /// Relationships 开始标签
+    /// </summary>
+    public const string RelationshipsStart = "<Relationships xmlns=\"" + NamespaceRelationships + "\">";
+
+    /// <summary>
+    /// Relationships 结束标签
+    /// </summary>
+    public const string RelationshipsEnd = "</Relationships>";
+
+    /// <summary>
+    /// Workbook 开始标签
+    /// </summary>
+    public const string WorkbookStart = "<workbook xmlns=\"" + NamespaceSpreadsheetMl + "\" xmlns:r=\"" + NamespaceRelationshipsDocument + "\">";
+
+    /// <summary>
+    /// Sheets 开始标签
+    /// </summary>
+    public const string SheetsStart = "<sheets>";
+
+    /// <summary>
+    /// Sheets 结束标签
+    /// </summary>
+    public const string SheetsEnd = "</sheets>";
+
+    /// <summary>
+    /// Workbook 结束标签
+    /// </summary>
+    public const string WorkbookEnd = "</workbook>";
+
+    /// <summary>
+    /// SST 开始标签模板（需要填充 count 和 uniqueCount）
+    /// </summary>
+    public const string SstStartPrefix = "<sst xmlns=\"" + NamespaceSpreadsheetMl + "\" count=\"";
+
+    /// <summary>
+    /// 行开始标签前缀
+    /// </summary>
+    public const string RowStartPrefix = "<row r=\"";
+
+    /// <summary>
+    /// 行开始标签后缀
+    /// </summary>
+    public const string RowStartSuffix = "\">";
+
+    /// <summary>
+    /// 行结束标签
+    /// </summary>
+    public const string RowEnd = "</row>";
+
+    /// <summary>
+    /// 单元格开始标签前缀（普通类型）
+    /// </summary>
+    public const string CellStartPrefix = "<c r=\"";
+
+    /// <summary>
+    /// 单元格值开始标签
+    /// </summary>
+    public const string CellValueStart = "\"><v>";
+
+    /// <summary>
+    /// 单元格值结束标签
+    /// </summary>
+    public const string CellValueEnd = "</v></c>";
+
+    /// <summary>
+    /// 共享字符串单元格中间部分
+    /// </summary>
+    public const string CellSharedStringMiddle = "\" t=\"s\"><v>";
+
+    /// <summary>
+    /// 布尔单元格中间部分
+    /// </summary>
+    public const string CellBooleanMiddle = "\" t=\"b\"><v>";
+
+    /// <summary>
+    /// 空单元格结束标签
+    /// </summary>
+    public const string CellEmptyEnd = "\"/>";
+
+    /// <summary>
+    /// 默认内容类型条目
+    /// </summary>
+    public const string DefaultContentTypes = "<Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Default Extension=\"xml\" ContentType=\"application/xml\"/>";
+
+    /// <summary>
+    /// Workbook Override 条目
+    /// </summary>
+    public const string OverrideWorkbook = "<Override PartName=\"/xl/workbook.xml\" ContentType=\"" + ContentTypeWorkbook + "\"/>";
+
+    /// <summary>
+    /// SharedStrings Override 条目
+    /// </summary>
+    public const string OverrideSharedStrings = "<Override PartName=\"/xl/sharedStrings.xml\" ContentType=\"" + ContentTypeSharedStrings + "\"/>";
+
+    /// <summary>
+    /// Styles Override 条目
+    /// </summary>
+    public const string OverrideStyles = "<Override PartName=\"/xl/styles.xml\" ContentType=\"" + ContentTypeStyles + "\"/>";
+
+    /// <summary>
+    /// Worksheet Override 条目前缀
+    /// </summary>
+    public const string OverrideWorksheetPrefix = "<Override PartName=\"/xl/worksheets/";
+
+    /// <summary>
+    /// Worksheet Override 条目后缀
+    /// </summary>
+    public const string OverrideWorksheetSuffix = "\" ContentType=\"" + ContentTypeWorksheet + "\"/>";
+
+    /// <summary>
+    /// 根关系条目
+    /// </summary>
+    public const string RootRelationship = "<Relationship Id=\"rId1\" Type=\"" + NamespaceOfficeDocument + "\" Target=\"xl/workbook.xml\"/>";
+
+    /// <summary>
+    /// Worksheet 关系条目前缀
+    /// </summary>
+    public const string WorksheetRelationshipPrefix = "<Relationship Id=\"rId";
+
+    /// <summary>
+    /// Worksheet 关系条目中间部分
+    /// </summary>
+    public const string WorksheetRelationshipMiddle = "\" Type=\"" + NamespaceWorksheet + "\" Target=\"worksheets/";
+
+    /// <summary>
+    /// 关系条目结束标签
+    /// </summary>
+    public const string RelationshipEnd = "\"/>";
+
+    /// <summary>
+    /// SharedStrings 关系条目中间部分
+    /// </summary>
+    public const string SharedStringsRelationshipMiddle = "\" Type=\"" + NamespaceSharedStrings + "\" Target=\"sharedStrings.xml\"/>";
+
+    /// <summary>
+    /// Styles 关系条目中间部分
+    /// </summary>
+    public const string StylesRelationshipMiddle = "\" Type=\"" + NamespaceStyles + "\" Target=\"styles.xml\"/>";
+
+    /// <summary>
+    /// Sheet 元素前缀
+    /// </summary>
+    public const string SheetElementPrefix = "<sheet name=\"";
+
+    /// <summary>
+    /// Sheet 元素中间部分
+    /// </summary>
+    public const string SheetElementMiddle = "\" sheetId=\"";
+
+    /// <summary>
+    /// Sheet 元素后缀
+    /// </summary>
+    public const string SheetElementSuffix = "\" r:id=\"rId";
+
+    /// <summary>
+    /// Sheet 元素结束标签
+    /// </summary>
+    public const string SheetElementEnd = "\"/>";
+
+    /// <summary>
     /// [Content_Types].xml 文件的默认内容，定义 .rels 和 .xml 扩展名的映射以及工作簿和样式表的覆盖类型
     /// </summary>
     public static ReadOnlySpan<byte> ContentTypesXmlContent => """

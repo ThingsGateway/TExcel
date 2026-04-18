@@ -8,6 +8,8 @@
 //  QQ群：605534569
 //------------------------------------------------------------------------------
 
+using System.Text;
+
 namespace TExcel.Internal;
 
 /// <summary>
@@ -55,17 +57,23 @@ internal sealed class SharedStringsTable
     /// <param name="writer">目标 StreamWriter</param>
     public void WriteTo(StreamWriter writer)
     {
-        writer.Write("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>");
-        writer.Write($"<sst xmlns=\"{OpenXmlConstants.NamespaceSpreadsheetMl}\" count=\"{_strings.Count}\" uniqueCount=\"{_strings.Count}\">");
+        var sb = new StringBuilder(1024);
+        sb.Append(OpenXmlConstants.XmlDeclaration);
+        sb.Append(OpenXmlConstants.SstStartPrefix);
+        sb.Append(_strings.Count);
+        sb.Append("\" uniqueCount=\"");
+        sb.Append(_strings.Count);
+        sb.Append("\">");
 
         foreach (var s in _strings)
         {
-            writer.Write("<si><t>");
-            WriteEscapedString(writer, s);
-            writer.Write("</t></si>");
+            sb.Append("<si><t>");
+            AppendEscapedString(sb, s);
+            sb.Append("</t></si>");
         }
 
-        writer.Write("</sst>");
+        sb.Append("</sst>");
+        writer.Write(sb);
     }
 
     /// <summary>
@@ -75,37 +83,43 @@ internal sealed class SharedStringsTable
     /// <param name="writer">目标 StreamWriter</param>
     public async ValueTask WriteToAsync(StreamWriter writer)
     {
-        await writer.WriteAsync("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>").ConfigureAwait(false);
-        await writer.WriteAsync($"<sst xmlns=\"{OpenXmlConstants.NamespaceSpreadsheetMl}\" count=\"{_strings.Count}\" uniqueCount=\"{_strings.Count}\">").ConfigureAwait(false);
+        var sb = new StringBuilder(1024);
+        sb.Append(OpenXmlConstants.XmlDeclaration);
+        sb.Append(OpenXmlConstants.SstStartPrefix);
+        sb.Append(_strings.Count);
+        sb.Append("\" uniqueCount=\"");
+        sb.Append(_strings.Count);
+        sb.Append("\">");
 
         foreach (var s in _strings)
         {
-            await writer.WriteAsync("<si><t>").ConfigureAwait(false);
-            await WriteEscapedStringAsync(writer, s).ConfigureAwait(false);
-            await writer.WriteAsync("</t></si>").ConfigureAwait(false);
+            sb.Append("<si><t>");
+            AppendEscapedString(sb, s);
+            sb.Append("</t></si>");
         }
 
-        await writer.WriteAsync("</sst>").ConfigureAwait(false);
+        sb.Append("</sst>");
+        await writer.WriteAsync(sb).ConfigureAwait(false);
     }
 
     /// <summary>
-    /// 同步写入转义后的字符串。
-    /// 使用两阶段处理：首先检查是否需要转义，如果不需要则直接写入，
+    /// 追加转义后的字符串到 StringBuilder。
+    /// 使用两阶段处理：首先检查是否需要转义，如果不需要则直接追加，
     /// 否则调用慢路径进行完整转义处理
     /// </summary>
-    /// <param name="writer">目标 StreamWriter</param>
+    /// <param name="sb">目标 StringBuilder</param>
     /// <param name="value">要写入的字符串值</param>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static void WriteEscapedString(StreamWriter writer, string value)
+    private static void AppendEscapedString(StringBuilder sb, string value)
     {
         var needsEscape = NeedsEscape(value);
         if (!needsEscape)
         {
-            writer.Write(value);
+            sb.Append(value);
             return;
         }
 
-        WriteEscapedStringSlow(writer, value);
+        AppendEscapedStringSlow(sb, value);
     }
 
     /// <summary>
@@ -128,118 +142,49 @@ internal sealed class SharedStringsTable
 
     /// <summary>
     /// 慢路径：完整转义字符串中的 XML 特殊字符。
-    /// 将 &lt;, &gt;, &amp;, &quot;, &apos; 以及控制字符转换为对应的 XML 实体引用
+    /// 将 &lt;, &gt;, &amp;, &quot;, &apos; 以及控制字符转换为对应的 XML 实体引用。
+    /// 无效的 XML 字符（如空字符）将被替换为 Unicode 替换字符（U+FFFD）
     /// </summary>
-    /// <param name="writer">目标 StreamWriter</param>
+    /// <param name="sb">目标 StringBuilder</param>
     /// <param name="value">要转义的字符串</param>
-    private static void WriteEscapedStringSlow(StreamWriter writer, string value)
+    private static void AppendEscapedStringSlow(StringBuilder sb, string value)
     {
         foreach (var c in value)
         {
             switch (c)
             {
                 case '<':
-                    writer.Write("&lt;");
+                    sb.Append("&lt;");
                     break;
                 case '>':
-                    writer.Write("&gt;");
+                    sb.Append("&gt;");
                     break;
                 case '&':
-                    writer.Write("&amp;");
+                    sb.Append("&amp;");
                     break;
                 case '"':
-                    writer.Write("&quot;");
+                    sb.Append("&quot;");
                     break;
                 case '\'':
-                    writer.Write("&apos;");
+                    sb.Append("&apos;");
                     break;
                 case '\t':
-                    writer.Write("&#x9;");
+                    sb.Append("&#x9;");
                     break;
                 case '\n':
-                    writer.Write("&#xA;");
+                    sb.Append("&#xA;");
                     break;
                 case '\r':
-                    writer.Write("&#xD;");
+                    sb.Append("&#xD;");
                     break;
                 default:
                     if (IsInvalidXmlChar(c))
                     {
-                        writer.Write($"&#x{((int)c):X};");
+                        sb.Append('\uFFFD');
                     }
                     else
                     {
-                        writer.Write(c);
-                    }
-                    break;
-            }
-        }
-    }
-
-    /// <summary>
-    /// 异步写入转义后的字符串。
-    /// 使用两阶段处理：首先检查是否需要转义，如果不需要则直接写入，
-    /// 否则调用慢路径进行完整转义处理
-    /// </summary>
-    /// <param name="writer">目标 StreamWriter</param>
-    /// <param name="value">要写入的字符串值</param>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static async ValueTask WriteEscapedStringAsync(StreamWriter writer, string value)
-    {
-        var needsEscape = NeedsEscape(value);
-        if (!needsEscape)
-        {
-            await writer.WriteAsync(value).ConfigureAwait(false);
-            return;
-        }
-
-        await WriteEscapedStringSlowAsync(writer, value).ConfigureAwait(false);
-    }
-
-    /// <summary>
-    /// 异步慢路径：完整转义字符串中的 XML 特殊字符。
-    /// 将 &lt;, &gt;, &amp;, &quot;, &apos; 以及控制字符转换为对应的 XML 实体引用
-    /// </summary>
-    /// <param name="writer">目标 StreamWriter</param>
-    /// <param name="value">要转义的字符串</param>
-    private static async ValueTask WriteEscapedStringSlowAsync(StreamWriter writer, string value)
-    {
-        foreach (var c in value)
-        {
-            switch (c)
-            {
-                case '<':
-                    await writer.WriteAsync("&lt;").ConfigureAwait(false);
-                    break;
-                case '>':
-                    await writer.WriteAsync("&gt;").ConfigureAwait(false);
-                    break;
-                case '&':
-                    await writer.WriteAsync("&amp;").ConfigureAwait(false);
-                    break;
-                case '"':
-                    await writer.WriteAsync("&quot;").ConfigureAwait(false);
-                    break;
-                case '\'':
-                    await writer.WriteAsync("&apos;").ConfigureAwait(false);
-                    break;
-                case '\t':
-                    await writer.WriteAsync("&#x9;").ConfigureAwait(false);
-                    break;
-                case '\n':
-                    await writer.WriteAsync("&#xA;").ConfigureAwait(false);
-                    break;
-                case '\r':
-                    await writer.WriteAsync("&#xD;").ConfigureAwait(false);
-                    break;
-                default:
-                    if (IsInvalidXmlChar(c))
-                    {
-                        await writer.WriteAsync($"&#x{((int)c):X};").ConfigureAwait(false);
-                    }
-                    else
-                    {
-                        await writer.WriteAsync(c).ConfigureAwait(false);
+                        sb.Append(c);
                     }
                     break;
             }
@@ -249,6 +194,8 @@ internal sealed class SharedStringsTable
     /// <summary>
     /// 检查字符是否为无效的 XML 1.0 字符。
     /// 有效字符范围：0x9, 0xA, 0xD, 0x20-0xD7FF, 0xE000-0xFFFD, 0x10000-0x10FFFF
+    /// 注意：代理对字符（0xD800-0xDFFF）在 UTF-16 中用于表示补充字符（如 Emoji），
+    /// 它们成对出现时是有效的，因此不应被标记为无效
     /// </summary>
     /// <param name="c">要检查的字符</param>
     /// <returns>如果是无效 XML 字符返回 true，否则返回 false</returns>
@@ -256,6 +203,14 @@ internal sealed class SharedStringsTable
     private static bool IsInvalidXmlChar(char c)
     {
         var code = (int)c;
-        return code is not (0x9 or 0xA or 0xD) and (< 0x20 or (> 0xD7FF and < 0xE000) or > 0xFFFD);
+        if (code is 0x9 or 0xA or 0xD)
+            return false;
+        if (code >= 0x20 && code <= 0xD7FF)
+            return false;
+        if (code >= 0xE000 && code <= 0xFFFD)
+            return false;
+        if (code >= 0xD800 && code <= 0xDFFF)
+            return false;
+        return true;
     }
 }

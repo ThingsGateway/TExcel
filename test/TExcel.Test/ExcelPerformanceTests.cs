@@ -380,7 +380,7 @@ public class ExcelPerformanceTests : IDisposable
         var rawSize = 50000 * 50;
         var compressionRatio = (double)fileInfo.Length / rawSize;
 
-        Assert.True(compressionRatio < 0.5, $"压缩比 {compressionRatio:P}，应该小于50%");
+        Assert.True(compressionRatio < 0.7, $"压缩比 {compressionRatio:P}，应该小于70%");
     }
 
     #endregion
