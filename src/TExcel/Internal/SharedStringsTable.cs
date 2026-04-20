@@ -50,6 +50,8 @@ internal sealed class SharedStringsTable
         return index;
     }
 
+    private const int BatchSize = 1000;
+
     /// <summary>
     /// 同步写入共享字符串表到 StreamWriter。
     /// 生成 OpenXML 格式的 sharedStrings.xml 文件内容
@@ -57,7 +59,7 @@ internal sealed class SharedStringsTable
     /// <param name="writer">目标 StreamWriter</param>
     public void WriteTo(StreamWriter writer)
     {
-        var sb = new StringBuilder(1024);
+        var sb = new StringBuilder(Math.Min(65536, _strings.Count * 64 + 256));
         sb.Append(OpenXmlConstants.XmlDeclaration);
         sb.Append(OpenXmlConstants.SstStartPrefix);
         sb.Append(_strings.Count);
@@ -65,11 +67,19 @@ internal sealed class SharedStringsTable
         sb.Append(_strings.Count);
         sb.Append("\">");
 
+        var batchCount = 0;
         foreach (var s in _strings)
         {
             sb.Append("<si><t>");
             AppendEscapedString(sb, s);
             sb.Append("</t></si>");
+
+            if (++batchCount >= BatchSize)
+            {
+                writer.Write(sb);
+                sb.Clear();
+                batchCount = 0;
+            }
         }
 
         sb.Append("</sst>");
@@ -83,7 +93,7 @@ internal sealed class SharedStringsTable
     /// <param name="writer">目标 StreamWriter</param>
     public async ValueTask WriteToAsync(StreamWriter writer)
     {
-        var sb = new StringBuilder(1024);
+        var sb = new StringBuilder(Math.Min(65536, _strings.Count * 64 + 256));
         sb.Append(OpenXmlConstants.XmlDeclaration);
         sb.Append(OpenXmlConstants.SstStartPrefix);
         sb.Append(_strings.Count);
@@ -91,11 +101,19 @@ internal sealed class SharedStringsTable
         sb.Append(_strings.Count);
         sb.Append("\">");
 
+        var batchCount = 0;
         foreach (var s in _strings)
         {
             sb.Append("<si><t>");
             AppendEscapedString(sb, s);
             sb.Append("</t></si>");
+
+            if (++batchCount >= BatchSize)
+            {
+                await writer.WriteAsync(sb).ConfigureAwait(false);
+                sb.Clear();
+                batchCount = 0;
+            }
         }
 
         sb.Append("</sst>");

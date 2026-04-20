@@ -342,8 +342,9 @@ public sealed class ExcelReader : IExcelReader
         var columnMapping = new Dictionary<int, PropertyInfo>();
         var currentRowIndex = -1;
         var currentColumnIndex = -1;
-        string?[]? currentRowValues = null;
+        string?[] currentRowValues = [];
         string[]? headers = null;
+        string[]? fallbackHeaders = null;
         var maxColumnIndex = -1;
 
         while (reader.Read())
@@ -356,19 +357,22 @@ public sealed class ExcelReader : IExcelReader
                 currentRowIndex = rowNum.HasValue ? rowNum.Value - 1 : currentRowIndex + 1;
 
                 currentColumnIndex = -1;
-                currentRowValues = null;
                 maxColumnIndex = -1;
+                if (currentRowValues.Length > 0)
+                    Array.Clear(currentRowValues, 0, currentRowValues.Length);
             }
             else if (reader.NodeType == XmlNodeType.Element && reader.LocalName == "c")
             {
                 if (TryReadCellAttributes(reader, out _, out var cellType, out var col))
                 {
                     currentColumnIndex = col;
-                    if (currentRowValues == null || col >= currentRowValues.Length)
+                    if (col >= currentRowValues.Length)
                     {
-                        var newArray = new string?[Math.Max(col + 1, 16)];
-                        if (currentRowValues != null)
-                            Array.Copy(currentRowValues, newArray, currentRowValues.Length);
+                        var newLen = currentRowValues.Length;
+                        while (newLen <= col)
+                            newLen = newLen == 0 ? 16 : newLen << 1;
+                        var newArray = new string?[newLen];
+                        Array.Copy(currentRowValues, newArray, currentRowValues.Length);
                         currentRowValues = newArray;
                     }
                 }
@@ -379,7 +383,7 @@ public sealed class ExcelReader : IExcelReader
 
                 var stringValue = ReadCellValue(reader, cellType);
 
-                if (currentRowValues != null && currentColumnIndex < currentRowValues.Length)
+                if (currentColumnIndex < currentRowValues.Length)
                     currentRowValues[currentColumnIndex] = stringValue;
 
                 if (currentColumnIndex > maxColumnIndex)
@@ -387,7 +391,7 @@ public sealed class ExcelReader : IExcelReader
             }
             else if (reader.NodeType == XmlNodeType.EndElement && reader.LocalName == "row")
             {
-                if (currentRowValues == null)
+                if (maxColumnIndex < 0)
                     continue;
 
                 if (hasHeader && currentRowIndex == 0)
@@ -406,27 +410,59 @@ public sealed class ExcelReader : IExcelReader
 
                 if (hasHeader)
                 {
-                    var targetHeaders = headers ?? Enumerable.Range(0, maxColumnIndex + 1).Select(i => $"Column{i + 1}").ToArray();
-                    for (var i = 0; i <= maxColumnIndex && i < currentRowValues.Length; i++)
+                    if (headers != null)
                     {
-                        var header = targetHeaders[i];
-                        if (!columnMapping.TryGetValue(i, out var prop) && !properties.TryGetValue(header, out prop))
-                            continue;
-
-                        if (prop == null)
-                            continue;
-
-                        var value = currentRowValues[i];
-                        if (value == null)
-                            continue;
-
-                        try
+                        for (var i = 0; i <= maxColumnIndex && i < headers.Length && i < currentRowValues.Length; i++)
                         {
-                            var convertedValue = ConvertValue(value, prop.PropertyType);
-                            prop.SetValueFast(item, convertedValue);
+                            if (!columnMapping.TryGetValue(i, out var prop) && !properties.TryGetValue(headers[i], out prop))
+                                continue;
+
+                            if (prop == null)
+                                continue;
+
+                            var value = currentRowValues[i];
+                            if (value == null)
+                                continue;
+
+                            try
+                            {
+                                var convertedValue = ConvertValue(value, prop.PropertyType);
+                                prop.SetValueFast(item, convertedValue);
+                            }
+                            catch
+                            {
+                            }
                         }
-                        catch
+                    }
+                    else
+                    {
+                        if (fallbackHeaders == null || fallbackHeaders.Length <= maxColumnIndex)
                         {
+                            fallbackHeaders = new string[maxColumnIndex + 1];
+                            for (var i = 0; i <= maxColumnIndex; i++)
+                                fallbackHeaders[i] = $"Column{i + 1}";
+                        }
+
+                        for (var i = 0; i <= maxColumnIndex && i < currentRowValues.Length; i++)
+                        {
+                            if (!columnMapping.TryGetValue(i, out var prop) && !properties.TryGetValue(fallbackHeaders[i], out prop))
+                                continue;
+
+                            if (prop == null)
+                                continue;
+
+                            var value = currentRowValues[i];
+                            if (value == null)
+                                continue;
+
+                            try
+                            {
+                                var convertedValue = ConvertValue(value, prop.PropertyType);
+                                prop.SetValueFast(item, convertedValue);
+                            }
+                            catch
+                            {
+                            }
                         }
                     }
                 }
@@ -476,8 +512,9 @@ public sealed class ExcelReader : IExcelReader
         var columnMapping = new Dictionary<int, PropertyInfo>();
         var currentRowIndex = -1;
         var currentColumnIndex = -1;
-        string?[]? currentRowValues = null;
+        string?[] currentRowValues = [];
         string[]? headers = null;
+        string[]? fallbackHeaders = null;
         var maxColumnIndex = -1;
 
         while (await reader.ReadAsync().ConfigureAwait(false))
@@ -490,19 +527,22 @@ public sealed class ExcelReader : IExcelReader
                 currentRowIndex = rowNum.HasValue ? rowNum.Value - 1 : currentRowIndex + 1;
 
                 currentColumnIndex = -1;
-                currentRowValues = null;
                 maxColumnIndex = -1;
+                if (currentRowValues.Length > 0)
+                    Array.Clear(currentRowValues, 0, currentRowValues.Length);
             }
             else if (reader.NodeType == XmlNodeType.Element && reader.LocalName == "c")
             {
                 if (TryReadCellAttributes(reader, out _, out var cellType, out var col))
                 {
                     currentColumnIndex = col;
-                    if (currentRowValues == null || col >= currentRowValues.Length)
+                    if (col >= currentRowValues.Length)
                     {
-                        var newArray = new string?[Math.Max(col + 1, 16)];
-                        if (currentRowValues != null)
-                            Array.Copy(currentRowValues, newArray, currentRowValues.Length);
+                        var newLen = currentRowValues.Length;
+                        while (newLen <= col)
+                            newLen = newLen == 0 ? 16 : newLen << 1;
+                        var newArray = new string?[newLen];
+                        Array.Copy(currentRowValues, newArray, currentRowValues.Length);
                         currentRowValues = newArray;
                     }
                 }
@@ -514,7 +554,7 @@ public sealed class ExcelReader : IExcelReader
 
                 var stringValue = await ReadCellValueAsync(reader, cellType).ConfigureAwait(false);
 
-                if (currentRowValues != null && currentColumnIndex < currentRowValues.Length)
+                if (currentColumnIndex < currentRowValues.Length)
                     currentRowValues[currentColumnIndex] = stringValue;
 
                 if (currentColumnIndex > maxColumnIndex)
@@ -522,7 +562,7 @@ public sealed class ExcelReader : IExcelReader
             }
             else if (reader.NodeType == XmlNodeType.EndElement && reader.LocalName == "row")
             {
-                if (currentRowValues == null)
+                if (maxColumnIndex < 0)
                     continue;
 
                 if (hasHeader && currentRowIndex == 0)
@@ -538,28 +578,60 @@ public sealed class ExcelReader : IExcelReader
                 }
 
                 var item = new T();
-                var targetHeaders = headers ?? Enumerable.Range(0, maxColumnIndex + 1).Select(i => $"Column{i + 1}").ToArray();
 
-                for (var i = 0; i <= maxColumnIndex && i < currentRowValues.Length; i++)
+                if (headers != null)
                 {
-                    var header = targetHeaders[i];
-                    if (!columnMapping.TryGetValue(i, out var prop) && !properties.TryGetValue(header, out prop))
-                        continue;
-
-                    if (prop == null)
-                        continue;
-
-                    var value = currentRowValues[i];
-                    if (value == null)
-                        continue;
-
-                    try
+                    for (var i = 0; i <= maxColumnIndex && i < headers.Length && i < currentRowValues.Length; i++)
                     {
-                        var convertedValue = ConvertValue(value, prop.PropertyType);
-                        prop.SetValueFast(item, convertedValue);
+                        if (!columnMapping.TryGetValue(i, out var prop) && !properties.TryGetValue(headers[i], out prop))
+                            continue;
+
+                        if (prop == null)
+                            continue;
+
+                        var value = currentRowValues[i];
+                        if (value == null)
+                            continue;
+
+                        try
+                        {
+                            var convertedValue = ConvertValue(value, prop.PropertyType);
+                            prop.SetValueFast(item, convertedValue);
+                        }
+                        catch
+                        {
+                        }
                     }
-                    catch
+                }
+                else
+                {
+                    if (fallbackHeaders == null || fallbackHeaders.Length <= maxColumnIndex)
                     {
+                        fallbackHeaders = new string[maxColumnIndex + 1];
+                        for (var i = 0; i <= maxColumnIndex; i++)
+                            fallbackHeaders[i] = $"Column{i + 1}";
+                    }
+
+                    for (var i = 0; i <= maxColumnIndex && i < currentRowValues.Length; i++)
+                    {
+                        if (!columnMapping.TryGetValue(i, out var prop) && !properties.TryGetValue(fallbackHeaders[i], out prop))
+                            continue;
+
+                        if (prop == null)
+                            continue;
+
+                        var value = currentRowValues[i];
+                        if (value == null)
+                            continue;
+
+                        try
+                        {
+                            var convertedValue = ConvertValue(value, prop.PropertyType);
+                            prop.SetValueFast(item, convertedValue);
+                        }
+                        catch
+                        {
+                        }
                     }
                 }
 
@@ -583,8 +655,9 @@ public sealed class ExcelReader : IExcelReader
 
         var currentRowIndex = -1;
         var currentColumnIndex = -1;
-        string?[]? currentRowValues = null;
+        string?[] currentRowValues = [];
         string[]? headers = null;
+        string[]? fallbackHeaders = null;
         var maxColumnIndex = -1;
 
         while (reader.Read())
@@ -597,19 +670,22 @@ public sealed class ExcelReader : IExcelReader
                 currentRowIndex = rowNum.HasValue ? rowNum.Value - 1 : currentRowIndex + 1;
 
                 currentColumnIndex = -1;
-                currentRowValues = null;
                 maxColumnIndex = -1;
+                if (currentRowValues.Length > 0)
+                    Array.Clear(currentRowValues, 0, currentRowValues.Length);
             }
             else if (reader.NodeType == XmlNodeType.Element && reader.LocalName == "c")
             {
                 if (TryReadCellAttributes(reader, out _, out var cellType, out var col))
                 {
                     currentColumnIndex = col;
-                    if (currentRowValues == null || col >= currentRowValues.Length)
+                    if (col >= currentRowValues.Length)
                     {
-                        var newArray = new string?[Math.Max(col + 1, 16)];
-                        if (currentRowValues != null)
-                            Array.Copy(currentRowValues, newArray, currentRowValues.Length);
+                        var newLen = currentRowValues.Length;
+                        while (newLen <= col)
+                            newLen = newLen == 0 ? 16 : newLen << 1;
+                        var newArray = new string?[newLen];
+                        Array.Copy(currentRowValues, newArray, currentRowValues.Length);
                         currentRowValues = newArray;
                     }
                 }
@@ -621,7 +697,7 @@ public sealed class ExcelReader : IExcelReader
 
                 var stringValue = ReadCellValue(reader, cellType);
 
-                if (currentRowValues != null && currentColumnIndex < currentRowValues.Length)
+                if (currentColumnIndex < currentRowValues.Length)
                     currentRowValues[currentColumnIndex] = stringValue;
 
                 if (currentColumnIndex > maxColumnIndex)
@@ -629,7 +705,7 @@ public sealed class ExcelReader : IExcelReader
             }
             else if (reader.NodeType == XmlNodeType.EndElement && reader.LocalName == "row")
             {
-                if (currentRowValues == null)
+                if (maxColumnIndex < 0)
                     continue;
 
                 if (hasHeader && currentRowIndex == 0)
@@ -640,13 +716,23 @@ public sealed class ExcelReader : IExcelReader
                     continue;
                 }
 
-                var result = new Dictionary<string, string?>();
-                var targetHeaders = headers ?? Enumerable.Range(0, maxColumnIndex + 1).Select(i => $"Column{i + 1}").ToArray();
+                var columnCount = maxColumnIndex + 1;
 
-                for (var i = 0; i <= maxColumnIndex && i < currentRowValues.Length; i++)
+                if (headers == null)
                 {
-                    result[targetHeaders[i]] = currentRowValues[i];
+                    if (fallbackHeaders == null || fallbackHeaders.Length < columnCount)
+                    {
+                        fallbackHeaders = new string[columnCount];
+                        for (var i = 0; i < columnCount; i++)
+                            fallbackHeaders[i] = $"Column{i + 1}";
+                    }
                 }
+
+                var targetHeaders = headers ?? fallbackHeaders!;
+                var result = new Dictionary<string, string?>(columnCount);
+
+                for (var i = 0; i < columnCount; i++)
+                    result[targetHeaders[i]] = i < currentRowValues.Length ? currentRowValues[i] : null;
 
                 yield return result;
             }
@@ -676,11 +762,9 @@ public sealed class ExcelReader : IExcelReader
 
         var currentRowIndex = -1;
         var currentColumnIndex = -1;
-
-        string?[]? currentRowValues = null;
+        string?[] currentRowValues = [];
         string[]? headers = null;
         string[]? fallbackHeaders = null;
-
         var maxColumnIndex = -1;
 
         while (await reader.ReadAsync().ConfigureAwait(false))
@@ -693,25 +777,20 @@ public sealed class ExcelReader : IExcelReader
                 currentRowIndex = rowNum.HasValue ? rowNum.Value - 1 : currentRowIndex + 1;
 
                 currentColumnIndex = -1;
-                currentRowValues = null;
                 maxColumnIndex = -1;
+                if (currentRowValues.Length > 0)
+                    Array.Clear(currentRowValues, 0, currentRowValues.Length);
             }
             else if (reader.NodeType == XmlNodeType.Element && reader.LocalName == "c")
             {
                 if (TryReadCellAttributes(reader, out _, out var cellType, out var col))
                 {
                     currentColumnIndex = col;
-
-                    if (currentRowValues == null)
-                    {
-                        currentRowValues = new string?[Math.Max(col + 1, 16)];
-                    }
-                    else if (col >= currentRowValues.Length)
+                    if (col >= currentRowValues.Length)
                     {
                         var newLen = currentRowValues.Length;
                         while (newLen <= col)
-                            newLen <<= 1;
-
+                            newLen = newLen == 0 ? 16 : newLen << 1;
                         var newArray = new string?[newLen];
                         Array.Copy(currentRowValues, newArray, currentRowValues.Length);
                         currentRowValues = newArray;
@@ -720,11 +799,10 @@ public sealed class ExcelReader : IExcelReader
                 else
                 {
                     currentColumnIndex++;
-                    if (currentRowValues == null)
-                        currentRowValues = new string?[16];
-                    else if (currentColumnIndex >= currentRowValues.Length)
+                    if (currentColumnIndex >= currentRowValues.Length)
                     {
-                        var newArray = new string?[currentRowValues.Length << 1];
+                        var newLen = currentRowValues.Length == 0 ? 16 : currentRowValues.Length << 1;
+                        var newArray = new string?[newLen];
                         Array.Copy(currentRowValues, newArray, currentRowValues.Length);
                         currentRowValues = newArray;
                     }
@@ -740,41 +818,34 @@ public sealed class ExcelReader : IExcelReader
             }
             else if (reader.NodeType == XmlNodeType.EndElement && reader.LocalName == "row")
             {
-                if (currentRowValues == null)
+                if (maxColumnIndex < 0)
                     continue;
 
                 var columnCount = maxColumnIndex + 1;
 
-                // Header 行
                 if (hasHeader && currentRowIndex == 0)
                 {
                     headers = new string[columnCount];
-                    for (int i = 0; i < columnCount; i++)
+                    for (var i = 0; i < columnCount; i++)
                         headers[i] = currentRowValues[i] ?? $"Column{i + 1}";
                     continue;
                 }
 
-                // fallback header 只创建一次
                 if (headers == null)
                 {
                     if (fallbackHeaders == null || fallbackHeaders.Length < columnCount)
                     {
                         fallbackHeaders = new string[columnCount];
-                        for (int i = 0; i < columnCount; i++)
+                        for (var i = 0; i < columnCount; i++)
                             fallbackHeaders[i] = $"Column{i + 1}";
                     }
                 }
 
                 var targetHeaders = headers ?? fallbackHeaders!;
-
-                // 关键优化：预设容量
                 var dict = new Dictionary<string, string?>(columnCount);
 
-                for (int i = 0; i < columnCount; i++)
-                {
-                    dict[targetHeaders[i]] =
-                        i < currentRowValues.Length ? currentRowValues[i] : null;
-                }
+                for (var i = 0; i < columnCount; i++)
+                    dict[targetHeaders[i]] = i < currentRowValues.Length ? currentRowValues[i] : null;
 
                 yield return dict;
             }
@@ -796,7 +867,7 @@ public sealed class ExcelReader : IExcelReader
 
         var currentRowIndex = -1;
         var currentColumnIndex = -1;
-        string?[]? currentRowValues = null;
+        string?[] currentRowValues = [];
         var maxColumnIndex = -1;
 
         while (reader.Read())
@@ -809,19 +880,22 @@ public sealed class ExcelReader : IExcelReader
                 currentRowIndex = rowNum.HasValue ? rowNum.Value - 1 : currentRowIndex + 1;
 
                 currentColumnIndex = -1;
-                currentRowValues = null;
                 maxColumnIndex = -1;
+                if (currentRowValues.Length > 0)
+                    Array.Clear(currentRowValues, 0, currentRowValues.Length);
             }
             else if (reader.NodeType == XmlNodeType.Element && reader.LocalName == "c")
             {
                 if (TryReadCellAttributes(reader, out _, out var cellType, out var col))
                 {
                     currentColumnIndex = col;
-                    if (currentRowValues == null || col >= currentRowValues.Length)
+                    if (col >= currentRowValues.Length)
                     {
-                        var newArray = new string?[Math.Max(col + 1, 16)];
-                        if (currentRowValues != null)
-                            Array.Copy(currentRowValues, newArray, currentRowValues.Length);
+                        var newLen = currentRowValues.Length;
+                        while (newLen <= col)
+                            newLen = newLen == 0 ? 16 : newLen << 1;
+                        var newArray = new string?[newLen];
+                        Array.Copy(currentRowValues, newArray, currentRowValues.Length);
                         currentRowValues = newArray;
                     }
                 }
@@ -833,7 +907,7 @@ public sealed class ExcelReader : IExcelReader
 
                 var stringValue = ReadCellValue(reader, cellType);
 
-                if (currentRowValues != null && currentColumnIndex < currentRowValues.Length)
+                if (currentColumnIndex < currentRowValues.Length)
                     currentRowValues[currentColumnIndex] = stringValue;
 
                 if (currentColumnIndex > maxColumnIndex)
@@ -841,7 +915,7 @@ public sealed class ExcelReader : IExcelReader
             }
             else if (reader.NodeType == XmlNodeType.EndElement && reader.LocalName == "row")
             {
-                if (currentRowValues == null)
+                if (maxColumnIndex < 0)
                     continue;
 
                 if (hasHeader && currentRowIndex == 0)
@@ -871,7 +945,7 @@ public sealed class ExcelReader : IExcelReader
 
         var currentRowIndex = -1;
         var currentColumnIndex = -1;
-        string?[]? currentRowValues = null;
+        string?[] currentRowValues = [];
         var maxColumnIndex = -1;
 
         while (await reader.ReadAsync().ConfigureAwait(false))
@@ -884,19 +958,22 @@ public sealed class ExcelReader : IExcelReader
                 currentRowIndex = rowNum.HasValue ? rowNum.Value - 1 : currentRowIndex + 1;
 
                 currentColumnIndex = -1;
-                currentRowValues = null;
                 maxColumnIndex = -1;
+                if (currentRowValues.Length > 0)
+                    Array.Clear(currentRowValues, 0, currentRowValues.Length);
             }
             else if (reader.NodeType == XmlNodeType.Element && reader.LocalName == "c")
             {
                 if (TryReadCellAttributes(reader, out _, out var cellType, out var col))
                 {
                     currentColumnIndex = col;
-                    if (currentRowValues == null || col >= currentRowValues.Length)
+                    if (col >= currentRowValues.Length)
                     {
-                        var newArray = new string?[Math.Max(col + 1, 16)];
-                        if (currentRowValues != null)
-                            Array.Copy(currentRowValues, newArray, currentRowValues.Length);
+                        var newLen = currentRowValues.Length;
+                        while (newLen <= col)
+                            newLen = newLen == 0 ? 16 : newLen << 1;
+                        var newArray = new string?[newLen];
+                        Array.Copy(currentRowValues, newArray, currentRowValues.Length);
                         currentRowValues = newArray;
                     }
                 }
@@ -908,7 +985,7 @@ public sealed class ExcelReader : IExcelReader
 
                 var stringValue = await ReadCellValueAsync(reader, cellType).ConfigureAwait(false);
 
-                if (currentRowValues != null && currentColumnIndex < currentRowValues.Length)
+                if (currentColumnIndex < currentRowValues.Length)
                     currentRowValues[currentColumnIndex] = stringValue;
 
                 if (currentColumnIndex > maxColumnIndex)
@@ -916,7 +993,7 @@ public sealed class ExcelReader : IExcelReader
             }
             else if (reader.NodeType == XmlNodeType.EndElement && reader.LocalName == "row")
             {
-                if (currentRowValues == null)
+                if (maxColumnIndex < 0)
                     continue;
 
                 if (hasHeader && currentRowIndex == 0)
@@ -1003,6 +1080,7 @@ public sealed class ExcelReader : IExcelReader
         return null;
     }
 
+
     /// <summary>
     /// 同步读取单元格的值。根据单元格类型（cellType）处理不同类型的数据：
     /// <list type="bullet">
@@ -1020,13 +1098,16 @@ public sealed class ExcelReader : IExcelReader
             return null;
 
         string? value = null;
+        var startDepth = reader.Depth;
 
-        using var subReader = reader.ReadSubtree();
-        while (subReader.Read())
+        while (reader.Read())
         {
-            if (subReader.NodeType == XmlNodeType.Element && subReader.LocalName == "v")
+            if (reader.NodeType == XmlNodeType.EndElement && reader.Depth == startDepth)
+                break;
+
+            if (reader.NodeType == XmlNodeType.Element && reader.LocalName == "v")
             {
-                value = subReader.ReadElementContentAsString();
+                value = reader.ReadElementContentAsString();
                 break;
             }
         }
@@ -1064,13 +1145,16 @@ public sealed class ExcelReader : IExcelReader
             return null;
 
         string? value = null;
+        var startDepth = reader.Depth;
 
-        using var subReader = reader.ReadSubtree();
-        while (await subReader.ReadAsync().ConfigureAwait(false))
+        while (await reader.ReadAsync().ConfigureAwait(false))
         {
-            if (subReader.NodeType == XmlNodeType.Element && subReader.LocalName == "v")
+            if (reader.NodeType == XmlNodeType.EndElement && reader.Depth == startDepth)
+                break;
+
+            if (reader.NodeType == XmlNodeType.Element && reader.LocalName == "v")
             {
-                value = await subReader.ReadElementContentAsStringAsync().ConfigureAwait(false);
+                value = reader.ReadElementContentAsString();
                 break;
             }
         }

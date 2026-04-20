@@ -8,6 +8,9 @@
   <Folder Name="/benchmark/">
     <Project Path="benchmark/TExcel.Benchmark/TExcel.Benchmark.csproj" />
   </Folder>
+  <Folder Name="/demo/">
+    <Project Path="demo/StreamDemo/StreamDemo.csproj" />
+  </Folder>
   <Folder Name="/props/">
     <File Path=".editorconfig" />
     <File Path=".gitignore" />
