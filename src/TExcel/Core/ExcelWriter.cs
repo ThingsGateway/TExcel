@@ -181,6 +181,32 @@ public sealed class ExcelWriter : IExcelWriter
     }
 
     /// <summary>
+    /// 异步将异步枚举强类型数据集合写入 Excel 工作表
+    /// </summary>
+    /// <typeparam name="T">数据类型，必须为引用类型</typeparam>
+    /// <param name="data">要写入的异步枚举数据集合</param>
+    /// <param name="sheetName">工作表名称，默认为 "Sheet1"</param>
+    /// <param name="printHeader">是否写入列标题行，默认为 true</param>
+    /// <param name="cancellationToken">取消令牌</param>
+    /// <returns>表示异步操作的任务</returns>
+    /// <exception cref="ObjectDisposedException">写入器已释放时抛出</exception>
+    /// <exception cref="InvalidOperationException">写入器已完成时抛出</exception>
+    public async ValueTask WriteSheetAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T>(IAsyncEnumerable<T> data, string sheetName = "Sheet1", bool printHeader = true, CancellationToken cancellationToken = default) where T : class
+    {
+        ObjectDisposedException.ThrowIf(_disposed, nameof(ExcelWriter));
+        ThrowIfCompleted();
+
+        var columns = GetColumns<T>();
+        var sheetIndex = _sheets.Count;
+        var sheetFileName = $"sheet{sheetIndex + 1}.xml";
+
+        _sheets.Add(new SheetInfo(sheetName, sheetIndex));
+        _sheetFiles.Add(sheetFileName);
+
+        await WriteSheetInternalAsync(data, columns, sheetFileName, printHeader, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
     /// 将字典数据集合写入 Excel 工作表
     /// </summary>
     /// <param name="data">要写入的字典数据集合，每个字典代表一行数据</param>
@@ -217,6 +243,30 @@ public sealed class ExcelWriter : IExcelWriter
     /// <exception cref="ObjectDisposedException">写入器已释放时抛出</exception>
     /// <exception cref="InvalidOperationException">写入器已完成时抛出</exception>
     public async ValueTask WriteSheetAsync(IEnumerable<IDictionary<string, object?>> data, string sheetName = "Sheet1", bool printHeader = true, CancellationToken cancellationToken = default)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, nameof(ExcelWriter));
+        ThrowIfCompleted();
+
+        var sheetIndex = _sheets.Count;
+        var sheetFileName = $"sheet{sheetIndex + 1}.xml";
+
+        _sheets.Add(new SheetInfo(sheetName, sheetIndex));
+        _sheetFiles.Add(sheetFileName);
+
+        await WriteDictionarySheetInternalAsync(data, sheetFileName, printHeader, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// 异步将异步枚举字典数据集合写入 Excel 工作表
+    /// </summary>
+    /// <param name="data">要写入的异步枚举字典数据集合，每个字典代表一行数据</param>
+    /// <param name="sheetName">工作表名称，默认为 "Sheet1"</param>
+    /// <param name="printHeader">是否写入列标题行，默认为 true</param>
+    /// <param name="cancellationToken">取消令牌</param>
+    /// <returns>表示异步操作的任务</returns>
+    /// <exception cref="ObjectDisposedException">写入器已释放时抛出</exception>
+    /// <exception cref="InvalidOperationException">写入器已完成时抛出</exception>
+    public async ValueTask WriteSheetAsync(IAsyncEnumerable<IDictionary<string, object?>> data, string sheetName = "Sheet1", bool printHeader = true, CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, nameof(ExcelWriter));
         ThrowIfCompleted();
@@ -509,6 +559,65 @@ public sealed class ExcelWriter : IExcelWriter
     }
 
     /// <summary>
+    /// 内部方法：异步将异步枚举强类型数据写入工作表
+    /// </summary>
+    /// <typeparam name="T">数据类型</typeparam>
+    /// <param name="data">异步枚举数据集合</param>
+    /// <param name="columns">列信息</param>
+    /// <param name="sheetFileName">工作表文件名</param>
+    /// <param name="printHeader">是否写入标题行</param>
+    /// <param name="cancellationToken">取消令牌</param>
+    private async ValueTask WriteSheetInternalAsync<T>(IAsyncEnumerable<T> data, List<(string Name, PropertyInfo Property, int Order)> columns, string sheetFileName, bool printHeader, CancellationToken cancellationToken)
+    {
+        var entry = _zipArchive!.CreateEntry("xl/worksheets/" + sheetFileName, CompressionLevel.Fastest);
+        using var stream = entry.Open();
+        using var writer = new StreamWriter(stream, Encoding.UTF8, BufferSize, true);
+
+        var sb = new StringBuilder(BufferSize);
+        sb.Append(Internal.OpenXmlConstants.XmlDeclaration);
+        sb.Append(Internal.OpenXmlConstants.WorksheetStart);
+
+        var rowIndex = 0;
+        var columnCount = columns.Count;
+
+        if (printHeader)
+        {
+            AppendRowStart(sb, rowIndex);
+            for (var col = 0; col < columnCount; col++)
+            {
+                var columnName = columns[col].Name;
+                var stringIndex = _sharedStrings.GetOrAdd(columnName);
+                AppendSharedStringCell(sb, rowIndex, col, stringIndex);
+            }
+            AppendRowEnd(sb);
+            rowIndex++;
+        }
+
+        var batchCount = 0;
+        await foreach (var item in data.WithCancellation(cancellationToken).ConfigureAwait(false))
+        {
+            AppendRowStart(sb, rowIndex);
+            for (var col = 0; col < columnCount; col++)
+            {
+                var value = columns[col].Property.GetValueFast(item);
+                AppendCellValue(sb, rowIndex, col, value);
+            }
+            AppendRowEnd(sb);
+            rowIndex++;
+
+            if (++batchCount >= RowBatchSize)
+            {
+                await writer.WriteAsync(sb, cancellationToken).ConfigureAwait(false);
+                sb.Clear();
+                batchCount = 0;
+            }
+        }
+
+        sb.Append(Internal.OpenXmlConstants.WorksheetEnd);
+        await writer.WriteAsync(sb, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
     /// 内部方法：将字典数据写入工作表
     /// </summary>
     /// <param name="data">字典数据集合</param>
@@ -597,6 +706,68 @@ public sealed class ExcelWriter : IExcelWriter
         {
             cancellationToken.ThrowIfCancellationRequested();
 
+            if (columnNames == null)
+            {
+                columnNames = row.Keys.ToArray();
+                var columnCount = columnNames.Length;
+
+                if (printHeader)
+                {
+                    AppendRowStart(sb, rowIndex);
+                    for (var col = 0; col < columnCount; col++)
+                    {
+                        var stringIndex = _sharedStrings.GetOrAdd(columnNames[col]);
+                        AppendSharedStringCell(sb, rowIndex, col, stringIndex);
+                    }
+                    AppendRowEnd(sb);
+                    rowIndex++;
+                }
+            }
+
+            AppendRowStart(sb, rowIndex);
+            for (var col = 0; col < columnNames.Length; col++)
+            {
+                var value = row.TryGetValue(columnNames[col], out var v) ? v : null;
+                AppendCellValue(sb, rowIndex, col, value);
+            }
+            AppendRowEnd(sb);
+            rowIndex++;
+
+            if (++batchCount >= RowBatchSize)
+            {
+                await writer.WriteAsync(sb, cancellationToken).ConfigureAwait(false);
+                sb.Clear();
+                batchCount = 0;
+            }
+        }
+
+        sb.Append(Internal.OpenXmlConstants.WorksheetEnd);
+        await writer.WriteAsync(sb, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// 内部方法：异步将异步枚举字典数据写入工作表
+    /// </summary>
+    /// <param name="data">异步枚举字典数据集合</param>
+    /// <param name="sheetFileName">工作表文件名</param>
+    /// <param name="printHeader">是否写入标题行</param>
+    /// <param name="cancellationToken">取消令牌</param>
+    private async ValueTask WriteDictionarySheetInternalAsync(IAsyncEnumerable<IDictionary<string, object?>> data, string sheetFileName, bool printHeader, CancellationToken cancellationToken)
+    {
+        var entry = _zipArchive!.CreateEntry("xl/worksheets/" + sheetFileName, CompressionLevel.Fastest);
+        using var stream = entry.Open();
+        using var writer = new StreamWriter(stream, Encoding.UTF8, BufferSize, true);
+
+        var sb = new StringBuilder(BufferSize);
+        sb.Append(Internal.OpenXmlConstants.XmlDeclaration);
+        sb.Append(Internal.OpenXmlConstants.WorksheetStart);
+
+        var rowIndex = 0;
+        string[]? columnNames = null;
+        var batchCount = 0;
+
+        await foreach (var row in data.WithCancellation(cancellationToken).ConfigureAwait(false))
+        {
             if (columnNames == null)
             {
                 columnNames = row.Keys.ToArray();

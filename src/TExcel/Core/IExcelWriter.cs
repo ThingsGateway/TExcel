@@ -37,6 +37,17 @@ public interface IExcelWriter : IDisposable
     ValueTask WriteSheetAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T>(IEnumerable<T> data, string sheetName = "Sheet1", bool printHeader = true, CancellationToken cancellationToken = default) where T : class;
 
     /// <summary>
+    /// 异步写入异步枚举实体数据到指定的 Sheet
+    /// </summary>
+    /// <typeparam name="T">实体类型</typeparam>
+    /// <param name="data">异步枚举实体数据</param>
+    /// <param name="sheetName">Sheet 名称，默认为 "Sheet1"</param>
+    /// <param name="printHeader">是否写入列头，默认为 true</param>
+    /// <param name="cancellationToken">取消令牌</param>
+    /// <returns>表示异步操作的任务</returns>
+    ValueTask WriteSheetAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T>(IAsyncEnumerable<T> data, string sheetName = "Sheet1", bool printHeader = true, CancellationToken cancellationToken = default) where T : class;
+
+    /// <summary>
     /// 写入字典列表到指定的 Sheet
     /// </summary>
     /// <param name="data">字典数据列表，键为列名，值为单元格值</param>
@@ -54,6 +65,16 @@ public interface IExcelWriter : IDisposable
     /// <param name="cancellationToken">取消令牌</param>
     /// <returns>表示异步操作的任务</returns>
     ValueTask WriteSheetAsync(IEnumerable<IDictionary<string, object?>> data, string sheetName = "Sheet1", bool printHeader = true, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// 异步写入异步枚举字典数据到指定的 Sheet
+    /// </summary>
+    /// <param name="data">异步枚举字典数据，键为列名，值为单元格值</param>
+    /// <param name="sheetName">Sheet 名称，默认为 "Sheet1"</param>
+    /// <param name="printHeader">是否写入列头，默认为 true</param>
+    /// <param name="cancellationToken">取消令牌</param>
+    /// <returns>表示异步操作的任务</returns>
+    ValueTask WriteSheetAsync(IAsyncEnumerable<IDictionary<string, object?>> data, string sheetName = "Sheet1", bool printHeader = true, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// 写入多列数据到指定的 Sheet（无实体场景）

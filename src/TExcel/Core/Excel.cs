@@ -79,6 +79,38 @@ public static partial class Excel
         await writer.CompleteAsync().ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// 异步将异步枚举实体数据保存到 Excel 文件
+    /// </summary>
+    /// <typeparam name="T">实体类型</typeparam>
+    /// <param name="path">文件路径</param>
+    /// <param name="data">异步枚举实体数据</param>
+    /// <param name="sheetName">Sheet 名称，默认为 "Sheet1"</param>
+    /// <param name="printHeader">是否写入列头，默认为 true</param>
+    /// <param name="cancellationToken">取消令牌</param>
+    public static async ValueTask SaveAsAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T>(string path, IAsyncEnumerable<T> data, string sheetName = "Sheet1", bool printHeader = true, CancellationToken cancellationToken = default) where T : class
+    {
+        using var writer = new ExcelWriter(path);
+        await writer.WriteSheetAsync(data, sheetName, printHeader, cancellationToken).ConfigureAwait(false);
+        await writer.CompleteAsync().ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// 异步将异步枚举实体数据保存到 Excel 文件
+    /// </summary>
+    /// <typeparam name="T">实体类型</typeparam>
+    /// <param name="stream">输出流</param>
+    /// <param name="data">异步枚举实体数据</param>
+    /// <param name="sheetName">Sheet 名称，默认为 "Sheet1"</param>
+    /// <param name="printHeader">是否写入列头，默认为 true</param>
+    /// <param name="cancellationToken">取消令牌</param>
+    public static async ValueTask SaveAsAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T>(Stream stream, IAsyncEnumerable<T> data, string sheetName = "Sheet1", bool printHeader = true, CancellationToken cancellationToken = default) where T : class
+    {
+        using var writer = new ExcelWriter(stream, leaveOpen: true);
+        await writer.WriteSheetAsync(data, sheetName, printHeader, cancellationToken).ConfigureAwait(false);
+        await writer.CompleteAsync().ConfigureAwait(false);
+    }
+
     #endregion
 
     #region SaveAs - 字典列表
@@ -135,6 +167,36 @@ public static partial class Excel
     /// <param name="printHeader">是否写入列头，默认为 true</param>
     /// <param name="cancellationToken">取消令牌</param>
     public static async ValueTask SaveAsAsync(Stream stream, IEnumerable<IDictionary<string, object?>> data, string sheetName = "Sheet1", bool printHeader = true, CancellationToken cancellationToken = default)
+    {
+        using var writer = new ExcelWriter(stream, leaveOpen: true);
+        await writer.WriteSheetAsync(data, sheetName, printHeader, cancellationToken).ConfigureAwait(false);
+        await writer.CompleteAsync().ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// 异步将异步枚举字典数据保存到 Excel 文件
+    /// </summary>
+    /// <param name="path">文件路径</param>
+    /// <param name="data">异步枚举字典数据</param>
+    /// <param name="sheetName">Sheet 名称，默认为 "Sheet1"</param>
+    /// <param name="printHeader">是否写入列头，默认为 true</param>
+    /// <param name="cancellationToken">取消令牌</param>
+    public static async ValueTask SaveAsAsync(string path, IAsyncEnumerable<IDictionary<string, object?>> data, string sheetName = "Sheet1", bool printHeader = true, CancellationToken cancellationToken = default)
+    {
+        using var writer = new ExcelWriter(path);
+        await writer.WriteSheetAsync(data, sheetName, printHeader, cancellationToken).ConfigureAwait(false);
+        await writer.CompleteAsync().ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// 异步将异步枚举字典数据保存到 Excel 文件
+    /// </summary>
+    /// <param name="stream">输出流</param>
+    /// <param name="data">异步枚举字典数据</param>
+    /// <param name="sheetName">Sheet 名称，默认为 "Sheet1"</param>
+    /// <param name="printHeader">是否写入列头，默认为 true</param>
+    /// <param name="cancellationToken">取消令牌</param>
+    public static async ValueTask SaveAsAsync(Stream stream, IAsyncEnumerable<IDictionary<string, object?>> data, string sheetName = "Sheet1", bool printHeader = true, CancellationToken cancellationToken = default)
     {
         using var writer = new ExcelWriter(stream, leaveOpen: true);
         await writer.WriteSheetAsync(data, sheetName, printHeader, cancellationToken).ConfigureAwait(false);
@@ -416,4 +478,18 @@ public static partial class Excel
     public static ExcelReader CreateReader(Stream stream, bool leaveOpen = false) => new(stream, leaveOpen);
 
     #endregion
+
+    /// <summary>
+    /// 是否支持本项目的 Excel 读写功能，主要用于判断类型是否可以直接映射到 Excel 单元格，不支持的会调用ToString()方法转换为字符串写入 Excel 单元格
+    /// </summary>
+    /// <param name="type">要检查的类型</param>
+    /// <returns>如果类型可以映射到 Excel 单元格，则返回 true；否则返回 false</returns>
+    public static bool SupportExcel(Type type)
+    {
+        type = Nullable.GetUnderlyingType(type) ?? type;
+        if (type.IsPrimitive || type.IsEnum || type == typeof(byte[]) || type == typeof(string) || type == typeof(DateTime) || type == typeof(DateTimeOffset) || type == typeof(TimeSpan) || type == typeof(Guid))
+            return true;
+
+        return false;
+    }
 }
