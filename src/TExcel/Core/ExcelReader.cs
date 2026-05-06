@@ -309,10 +309,29 @@ public sealed class ExcelReader : IExcelReader
         var index = 0;
         while (reader.Read())
         {
-            if (reader.NodeType == XmlNodeType.Element && reader.LocalName == "t")
+            if (reader.NodeType == XmlNodeType.Element && reader.LocalName == "si")
             {
-                var text = reader.ReadString();
-                _sharedStrings[index++] = text;
+                if (reader.IsEmptyElement)
+                {
+                    _sharedStrings[index++] = string.Empty;
+                    continue;
+                }
+
+                var sb = new StringBuilder();
+                var siDepth = reader.Depth;
+
+                while (reader.Read())
+                {
+                    if (reader.NodeType == XmlNodeType.EndElement && reader.LocalName == "si" && reader.Depth == siDepth)
+                        break;
+
+                    if (reader.NodeType == XmlNodeType.Element && reader.LocalName == "t")
+                    {
+                        sb.Append(reader.ReadString());
+                    }
+                }
+
+                _sharedStrings[index++] = sb.ToString();
             }
         }
     }
