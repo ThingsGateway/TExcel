@@ -405,6 +405,44 @@ public class SpecialCharactersTests : IDisposable
 
     #endregion
 
+    #region OpenXML 转义序列测试
+
+    [Fact]
+    public void WriteAndRead_JsonWithCarriageReturns_ShouldWork()
+    {
+        var filePath = Path.Combine(_testDirectory, "json_with_cr.xlsx");
+        var jsonContent = "{\r\n   \"InputMin\": \"0\",\r\n   \"OutputMin\": \"0\",\r\n   \"InputMax\": \"3000\",\r\n   \"OutputMax\": \"300\"\r\n }";
+
+        var data = new List<Dictionary<string, object?>>
+        {
+            new() { ["JsonData"] = jsonContent }
+        };
+
+        Excel.SaveAs(filePath, data);
+        var result = Excel.QueryAsDictionary(filePath).ToList();
+
+        Assert.Single(result);
+        Assert.Equal(jsonContent, result[0]["JsonData"]);
+    }
+
+    [Fact]
+    public void WriteAndRead_MixedLineEndings_ShouldPreserveCarriageReturn()
+    {
+        var filePath = Path.Combine(_testDirectory, "mixed_line_endings.xlsx");
+        var data = new List<TestModels.SpecialCharactersModel>
+        {
+            new() { Id = 1, MultiLineText = "Line1\rLine2\nLine3\r\nLine4" }
+        };
+
+        Excel.SaveAs(filePath, data);
+        var result = Excel.Query<TestModels.SpecialCharactersModel>(filePath).ToList();
+
+        Assert.Single(result);
+        Assert.Equal("Line1\rLine2\nLine3\r\nLine4", result[0].MultiLineText);
+    }
+
+    #endregion
+
     #region 空白字符测试
 
     [Fact]

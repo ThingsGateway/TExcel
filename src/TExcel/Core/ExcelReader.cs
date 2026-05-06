@@ -1119,13 +1119,13 @@ public sealed class ExcelReader : IExcelReader
         {
             EnsureSharedStringsLoaded();
             if (_sharedStrings!.TryGetValue(sharedStringIndex, out var sharedString))
-                return sharedString;
+                return DecodeOpenXmlEscape(sharedString);
         }
 
         if (cellType == "b")
             return s_boolStrings[value == "1" ? 1 : 0];
 
-        return value;
+        return DecodeOpenXmlEscape(value);
     }
 
     /// <summary>
@@ -1166,13 +1166,49 @@ public sealed class ExcelReader : IExcelReader
         {
             EnsureSharedStringsLoaded();
             if (_sharedStrings!.TryGetValue(sharedStringIndex, out var sharedString))
-                return sharedString;
+                return DecodeOpenXmlEscape(sharedString);
         }
 
         if (cellType == "b")
             return s_boolStrings[value == "1" ? 1 : 0];
 
-        return value;
+        return DecodeOpenXmlEscape(value);
+    }
+
+    /// <summary>
+    /// 解码 OpenXML 转义序列。Excel 使用 _xHHHH_ 格式表示特殊字符，
+    /// 其中 HHHH 是字符的 Unicode 码点的十六进制表示（如 _x000D_ 表示回车符）
+    /// </summary>
+    /// <param name="value">需要解码的字符串</param>
+    /// <returns>解码后的字符串</returns>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static string DecodeOpenXmlEscape(string value)
+    {
+        if (!value.Contains('_'))
+            return value;
+
+        var result = new StringBuilder(value.Length);
+        var length = value.Length;
+        var i = 0;
+
+        while (i < length)
+        {
+            if (i + 7 <= length && value[i] == '_' && value[i + 1] == 'x' && value[i + 6] == '_')
+            {
+                // 尝试解析 _xHHHH_ 格式
+                var hexStr = value.AsSpan(i + 2, 4);
+                if (int.TryParse(hexStr, System.Globalization.NumberStyles.HexNumber, null, out var codePoint))
+                {
+                    result.Append((char)codePoint);
+                    i += 7;
+                    continue;
+                }
+            }
+            result.Append(value[i]);
+            i++;
+        }
+
+        return result.ToString();
     }
 
     /// <summary>
