@@ -79,7 +79,7 @@ public class ErrorHandlingTests : IDisposable
     [Fact]
     public void CreateReader_NullPath_ShouldThrow()
     {
-        Assert.Throws<ArgumentNullException>(() => Excel.CreateReader(null!));
+        Assert.Throws<ArgumentNullException>(() => Excel.CreateReader((string)null!));
     }
 
     #endregion

@@ -31,16 +31,19 @@ public sealed class ExcelReader : IExcelReader
     private List<SheetInfo>? _sheets;
     private Dictionary<int, string>? _sharedStrings;
     private bool _disposed;
+    private readonly Action<string, Exception>? _onConvertError;
 
     /// <summary>
     /// 初始化 <see cref="ExcelReader"/> 类的新实例
     /// </summary>
     /// <param name="stream">输入流</param>
     /// <param name="leaveOpen">是否保持流打开</param>
-    public ExcelReader(Stream stream, bool leaveOpen = false)
+    /// <param name="onConvertError">转换错误回调，参数为单元格值和异常</param>
+    public ExcelReader(Stream stream, bool leaveOpen = false, Action<string, Exception>? onConvertError = null)
     {
         _stream = stream ?? throw new ArgumentNullException(nameof(stream));
         _leaveOpen = leaveOpen;
+        _onConvertError = onConvertError;
         _zipArchive = new ZipArchive(stream, ZipArchiveMode.Read, leaveOpen, Encoding.UTF8);
     }
 
@@ -48,20 +51,22 @@ public sealed class ExcelReader : IExcelReader
     /// 使用文件路径初始化 <see cref="ExcelReader"/> 类的新实例
     /// </summary>
     /// <param name="filePath">文件路径</param>
-    public ExcelReader(string filePath)
+    /// <param name="onConvertError">转换错误回调，参数为单元格值和异常</param>
+    public ExcelReader(string filePath, Action<string, Exception>? onConvertError = null)
     {
         if (string.IsNullOrEmpty(filePath))
             throw new ArgumentNullException(nameof(filePath));
 
         _stream = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.Read, 8192);
         _leaveOpen = false;
+        _onConvertError = onConvertError;
         _zipArchive = new ZipArchive(_stream, ZipArchiveMode.Read, true, Encoding.UTF8);
     }
 
     /// <inheritdoc/>
     public IReadOnlyList<SheetInfo> GetSheets()
     {
-        ObjectDisposedException.ThrowIf(_disposed, nameof(ExcelWriter));
+        ObjectDisposedException.ThrowIf(_disposed, typeof(ExcelReader));
         EnsureSheetsLoaded();
         return _sheets!;
     }
@@ -69,7 +74,7 @@ public sealed class ExcelReader : IExcelReader
     /// <inheritdoc/>
     public ValueTask<IReadOnlyList<SheetInfo>> GetSheetsAsync()
     {
-        ObjectDisposedException.ThrowIf(_disposed, nameof(ExcelWriter));
+        ObjectDisposedException.ThrowIf(_disposed, typeof(ExcelReader));
         EnsureSheetsLoaded();
         return new ValueTask<IReadOnlyList<SheetInfo>>(_sheets!);
     }
@@ -77,7 +82,7 @@ public sealed class ExcelReader : IExcelReader
     /// <inheritdoc/>
     public IEnumerable<T> ReadSheet<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T>(string? sheetName = null, bool hasHeader = true, CancellationToken cancellationToken = default) where T : class, new()
     {
-        ObjectDisposedException.ThrowIf(_disposed, nameof(ExcelWriter));
+        ObjectDisposedException.ThrowIf(_disposed, typeof(ExcelReader));
         EnsureSheetsLoaded();
 
         var sheet = GetSheetInfo(sheetName);
@@ -89,7 +94,7 @@ public sealed class ExcelReader : IExcelReader
     /// <inheritdoc/>
     public async IAsyncEnumerable<T> ReadSheetAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T>(string? sheetName = null, bool hasHeader = true, [EnumeratorCancellation] CancellationToken cancellationToken = default) where T : class, new()
     {
-        ObjectDisposedException.ThrowIf(_disposed, nameof(ExcelWriter));
+        ObjectDisposedException.ThrowIf(_disposed, typeof(ExcelReader));
         EnsureSheetsLoaded();
 
         var sheet = GetSheetInfo(sheetName);
@@ -104,7 +109,7 @@ public sealed class ExcelReader : IExcelReader
     /// <inheritdoc/>
     public IEnumerable<IDictionary<string, string?>> ReadSheetAsDictionary(string? sheetName = null, bool hasHeader = true, CancellationToken cancellationToken = default)
     {
-        ObjectDisposedException.ThrowIf(_disposed, nameof(ExcelWriter));
+        ObjectDisposedException.ThrowIf(_disposed, typeof(ExcelReader));
         EnsureSheetsLoaded();
 
         var sheet = GetSheetInfo(sheetName);
@@ -116,7 +121,7 @@ public sealed class ExcelReader : IExcelReader
     /// <inheritdoc/>
     public async IAsyncEnumerable<IDictionary<string, string?>> ReadSheetAsDictionaryAsync(string? sheetName = null, bool hasHeader = true, [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
-        ObjectDisposedException.ThrowIf(_disposed, nameof(ExcelWriter));
+        ObjectDisposedException.ThrowIf(_disposed, typeof(ExcelReader));
         EnsureSheetsLoaded();
 
         var sheet = GetSheetInfo(sheetName);
@@ -131,7 +136,7 @@ public sealed class ExcelReader : IExcelReader
     /// <inheritdoc/>
     public IEnumerable<object?[]> ReadSheetAsArray(string? sheetName = null, bool hasHeader = true, CancellationToken cancellationToken = default)
     {
-        ObjectDisposedException.ThrowIf(_disposed, nameof(ExcelWriter));
+        ObjectDisposedException.ThrowIf(_disposed, typeof(ExcelReader));
         EnsureSheetsLoaded();
 
         var sheet = GetSheetInfo(sheetName);
@@ -143,7 +148,7 @@ public sealed class ExcelReader : IExcelReader
     /// <inheritdoc/>
     public async IAsyncEnumerable<object?[]> ReadSheetAsArrayAsync(string? sheetName = null, bool hasHeader = true, [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
-        ObjectDisposedException.ThrowIf(_disposed, nameof(ExcelWriter));
+        ObjectDisposedException.ThrowIf(_disposed, typeof(ExcelReader));
         EnsureSheetsLoaded();
 
         var sheet = GetSheetInfo(sheetName);
@@ -170,18 +175,15 @@ public sealed class ExcelReader : IExcelReader
         _disposed = true;
     }
 
-
     /// <summary>
-    /// 如果当前实例已被释放，则抛出 <see cref="ObjectDisposedException"/>
+    /// 异步释放资源
     /// </summary>
-    /// <exception cref="ObjectDisposedException">当实例已被释放时抛出</exception>
-    private void ThrowIfDisposed()
+    public ValueTask DisposeAsync()
     {
-#pragma warning disable CA1513 // 使用 ObjectDisposedException 引发帮助程序
-        if (_disposed)
-            throw new ObjectDisposedException(nameof(ExcelReader));
-#pragma warning restore CA1513 // 使用 ObjectDisposedException 引发帮助程序
+        Dispose();
+        return ValueTask.CompletedTask;
     }
+
 
     /// <summary>
     /// 确保 Sheet 信息已从 workbook.xml 中加载，如果尚未加载则执行加载
@@ -356,14 +358,17 @@ public sealed class ExcelReader : IExcelReader
 
         var orderedProperties = type.GetProperties(BindingFlags.Public | BindingFlags.Instance)
             .Where(p => p.CanWrite && p.GetIndexParameters().Length == 0)
+            .Where(p => p.GetCustomAttributes(typeof(ExcelColumnAttribute), false).FirstOrDefault() is not ExcelColumnAttribute attr || !attr.Ignore)
+            .Select(p => (Property: p, Format: (p.GetCustomAttributes(typeof(ExcelColumnAttribute), false).FirstOrDefault() as ExcelColumnAttribute)?.Format))
             .ToArray();
 
-        var columnMapping = new Dictionary<int, PropertyInfo>();
+        var columnMapping = new Dictionary<int, (PropertyInfo Property, string? Format)>();
         var currentRowIndex = -1;
         var currentColumnIndex = -1;
         string?[] currentRowValues = [];
         string[]? headers = null;
         string[]? fallbackHeaders = null;
+
         var maxColumnIndex = -1;
 
         while (reader.Read())
@@ -398,6 +403,7 @@ public sealed class ExcelReader : IExcelReader
                 else
                 {
                     currentColumnIndex++;
+                    cellType = null;
                 }
 
                 var stringValue = ReadCellValue(reader, cellType);
@@ -419,8 +425,8 @@ public sealed class ExcelReader : IExcelReader
                     for (var i = 0; i <= maxColumnIndex; i++)
                     {
                         headers[i] = currentRowValues[i] ?? $"Column{i + 1}";
-                        if (properties.TryGetValue(headers[i], out var prop))
-                            columnMapping[i] = prop;
+                        if (properties.TryGetValue(headers[i], out var propEntry))
+                            columnMapping[i] = propEntry;
                     }
                     continue;
                 }
@@ -433,10 +439,10 @@ public sealed class ExcelReader : IExcelReader
                     {
                         for (var i = 0; i <= maxColumnIndex && i < headers.Length && i < currentRowValues.Length; i++)
                         {
-                            if (!columnMapping.TryGetValue(i, out var prop) && !properties.TryGetValue(headers[i], out prop))
+                            if (!columnMapping.TryGetValue(i, out var propEntry) && !properties.TryGetValue(headers[i], out propEntry))
                                 continue;
 
-                            if (prop == null)
+                            if (propEntry.Property == null)
                                 continue;
 
                             var value = currentRowValues[i];
@@ -445,11 +451,12 @@ public sealed class ExcelReader : IExcelReader
 
                             try
                             {
-                                var convertedValue = ConvertValue(value, prop.PropertyType);
-                                prop.SetValueFast(item, convertedValue);
+                                var convertedValue = ConvertValue(value, propEntry.Property.PropertyType, propEntry.Format);
+                                propEntry.Property.SetValueFast(item, convertedValue);
                             }
-                            catch
+                            catch (Exception ex)
                             {
+                                _onConvertError?.Invoke(value, ex);
                             }
                         }
                     }
@@ -464,10 +471,10 @@ public sealed class ExcelReader : IExcelReader
 
                         for (var i = 0; i <= maxColumnIndex && i < currentRowValues.Length; i++)
                         {
-                            if (!columnMapping.TryGetValue(i, out var prop) && !properties.TryGetValue(fallbackHeaders[i], out prop))
+                            if (!columnMapping.TryGetValue(i, out var propEntry) && !properties.TryGetValue(fallbackHeaders[i], out propEntry))
                                 continue;
 
-                            if (prop == null)
+                            if (propEntry.Property == null)
                                 continue;
 
                             var value = currentRowValues[i];
@@ -476,11 +483,12 @@ public sealed class ExcelReader : IExcelReader
 
                             try
                             {
-                                var convertedValue = ConvertValue(value, prop.PropertyType);
-                                prop.SetValueFast(item, convertedValue);
+                                var convertedValue = ConvertValue(value, propEntry.Property.PropertyType, propEntry.Format);
+                                propEntry.Property.SetValueFast(item, convertedValue);
                             }
-                            catch
+                            catch (Exception ex)
                             {
+                                _onConvertError?.Invoke(value, ex);
                             }
                         }
                     }
@@ -489,18 +497,19 @@ public sealed class ExcelReader : IExcelReader
                 {
                     for (var i = 0; i <= maxColumnIndex && i < currentRowValues.Length && i < orderedProperties.Length; i++)
                     {
-                        var prop = orderedProperties[i];
+                        var propEntry = orderedProperties[i];
                         var value = currentRowValues[i];
                         if (value == null)
                             continue;
 
                         try
                         {
-                            var convertedValue = ConvertValue(value, prop.PropertyType);
-                            prop.SetValueFast(item, convertedValue);
+                            var convertedValue = ConvertValue(value, propEntry.Property.PropertyType, propEntry.Format);
+                            propEntry.Property.SetValueFast(item, convertedValue);
                         }
-                        catch
+                        catch (Exception ex)
                         {
+                            _onConvertError?.Invoke(value, ex);
                         }
                     }
                 }
@@ -527,13 +536,17 @@ public sealed class ExcelReader : IExcelReader
 
         var type = typeof(T);
         var properties = BuildPropertyMap<T>();
+        var orderedProperties = type.GetProperties(BindingFlags.Public | BindingFlags.Instance)
+            .Where(p => p.CanWrite && p.GetIndexParameters().Length == 0)
+            .Where(p => p.GetCustomAttributes(typeof(ExcelColumnAttribute), false).FirstOrDefault() is not ExcelColumnAttribute attr || !attr.Ignore)
+            .Select(p => (Property: p, Format: (p.GetCustomAttributes(typeof(ExcelColumnAttribute), false).FirstOrDefault() as ExcelColumnAttribute)?.Format))
+            .ToArray();
 
-        var columnMapping = new Dictionary<int, PropertyInfo>();
+        var columnMapping = new Dictionary<int, (PropertyInfo Property, string? Format)>();
         var currentRowIndex = -1;
         var currentColumnIndex = -1;
         string?[] currentRowValues = [];
         string[]? headers = null;
-        string[]? fallbackHeaders = null;
         var maxColumnIndex = -1;
 
         while (await reader.ReadAsync().ConfigureAwait(false))
@@ -590,8 +603,8 @@ public sealed class ExcelReader : IExcelReader
                     for (var i = 0; i <= maxColumnIndex; i++)
                     {
                         headers[i] = currentRowValues[i] ?? $"Column{i + 1}";
-                        if (properties.TryGetValue(headers[i], out var prop))
-                            columnMapping[i] = prop;
+                        if (properties.TryGetValue(headers[i], out var propEntry))
+                            columnMapping[i] = propEntry;
                     }
                     continue;
                 }
@@ -602,10 +615,10 @@ public sealed class ExcelReader : IExcelReader
                 {
                     for (var i = 0; i <= maxColumnIndex && i < headers.Length && i < currentRowValues.Length; i++)
                     {
-                        if (!columnMapping.TryGetValue(i, out var prop) && !properties.TryGetValue(headers[i], out prop))
+                        if (!columnMapping.TryGetValue(i, out var propEntry) && !properties.TryGetValue(headers[i], out propEntry))
                             continue;
 
-                        if (prop == null)
+                        if (propEntry.Property == null)
                             continue;
 
                         var value = currentRowValues[i];
@@ -614,42 +627,32 @@ public sealed class ExcelReader : IExcelReader
 
                         try
                         {
-                            var convertedValue = ConvertValue(value, prop.PropertyType);
-                            prop.SetValueFast(item, convertedValue);
+                            var convertedValue = ConvertValue(value, propEntry.Property.PropertyType, propEntry.Format);
+                            propEntry.Property.SetValueFast(item, convertedValue);
                         }
-                        catch
+                        catch (Exception ex)
                         {
+                            _onConvertError?.Invoke(value, ex);
                         }
                     }
                 }
                 else
                 {
-                    if (fallbackHeaders == null || fallbackHeaders.Length <= maxColumnIndex)
+                    for (var i = 0; i <= maxColumnIndex && i < currentRowValues.Length && i < orderedProperties.Length; i++)
                     {
-                        fallbackHeaders = new string[maxColumnIndex + 1];
-                        for (var i = 0; i <= maxColumnIndex; i++)
-                            fallbackHeaders[i] = $"Column{i + 1}";
-                    }
-
-                    for (var i = 0; i <= maxColumnIndex && i < currentRowValues.Length; i++)
-                    {
-                        if (!columnMapping.TryGetValue(i, out var prop) && !properties.TryGetValue(fallbackHeaders[i], out prop))
-                            continue;
-
-                        if (prop == null)
-                            continue;
-
+                        var propEntry = orderedProperties[i];
                         var value = currentRowValues[i];
                         if (value == null)
                             continue;
 
                         try
                         {
-                            var convertedValue = ConvertValue(value, prop.PropertyType);
-                            prop.SetValueFast(item, convertedValue);
+                            var convertedValue = ConvertValue(value, propEntry.Property.PropertyType, propEntry.Format);
+                            propEntry.Property.SetValueFast(item, convertedValue);
                         }
-                        catch
+                        catch (Exception ex)
                         {
+                            _onConvertError?.Invoke(value, ex);
                         }
                     }
                 }
@@ -1173,7 +1176,7 @@ public sealed class ExcelReader : IExcelReader
 
             if (reader.NodeType == XmlNodeType.Element && reader.LocalName == "v")
             {
-                value = reader.ReadElementContentAsString();
+                value = await reader.ReadElementContentAsStringAsync().ConfigureAwait(false);
                 break;
             }
         }
@@ -1248,25 +1251,25 @@ public sealed class ExcelReader : IExcelReader
             return value;
 
         if (underlyingType == typeof(int))
-            return int.TryParse(value, out var i) ? i : 0;
+            return int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var i) ? i : 0;
 
         if (underlyingType == typeof(long))
-            return long.TryParse(value, out var l) ? l : 0L;
+            return long.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var l) ? l : 0L;
 
         if (underlyingType == typeof(short))
-            return short.TryParse(value, out var s) ? s : (short)0;
+            return short.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var s) ? s : (short)0;
 
         if (underlyingType == typeof(byte))
-            return byte.TryParse(value, out var b) ? b : (byte)0;
+            return byte.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var b) ? b : (byte)0;
 
         if (underlyingType == typeof(char))
             return value.Length > 0 ? value[0] : '\0';
 
         if (underlyingType == typeof(double))
-            return double.TryParse(value, out var d) ? d : 0.0;
+            return double.TryParse(value, NumberStyles.Float | NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var d) ? d : 0.0;
 
         if (underlyingType == typeof(float))
-            return float.TryParse(value, out var f) ? f : 0f;
+            return float.TryParse(value, NumberStyles.Float | NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var f) ? f : 0f;
 
         if (underlyingType == typeof(decimal))
             return decimal.TryParse(value, NumberStyles.Float | NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var dec) ? dec : 0m;
@@ -1276,9 +1279,9 @@ public sealed class ExcelReader : IExcelReader
 
         if (underlyingType == typeof(DateTime))
         {
-            if (double.TryParse(value, out var oaDate) && oaDate > 0 && oaDate < 2958466)
+            if (double.TryParse(value, NumberStyles.Float | NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var oaDate) && oaDate > 0 && oaDate < 2958466)
                 return DateTime.FromOADate(oaDate);
-            if (DateTime.TryParse(value, out var dt))
+            if (DateTime.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.None, out var dt))
                 return dt;
             return DateTime.MinValue;
         }
@@ -1287,9 +1290,9 @@ public sealed class ExcelReader : IExcelReader
         {
             if (DateTimeOffset.TryParseExact(value, "O", CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var dto))
                 return dto;
-            if (double.TryParse(value, out var oaDate) && oaDate > 0 && oaDate < 2958466)
+            if (double.TryParse(value, NumberStyles.Float | NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var oaDate) && oaDate > 0 && oaDate < 2958466)
                 return new DateTimeOffset(DateTime.FromOADate(oaDate));
-            if (DateTimeOffset.TryParse(value, out dto))
+            if (DateTimeOffset.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.None, out dto))
                 return dto;
             return DateTimeOffset.MinValue;
         }
@@ -1298,18 +1301,51 @@ public sealed class ExcelReader : IExcelReader
             return Guid.TryParse(value, out var g) ? g : Guid.Empty;
 
         if (underlyingType == typeof(TimeSpan))
-            return TimeSpan.TryParse(value, out var ts) ? ts : TimeSpan.Zero;
+            return TimeSpan.TryParse(value, CultureInfo.InvariantCulture, out var ts) ? ts : TimeSpan.Zero;
 
         if (underlyingType.IsEnum)
         {
             if (Enum.TryParse(underlyingType, value, true, out var enumValue))
                 return enumValue;
-            if (int.TryParse(value, out var enumInt))
+            if (int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var enumInt))
                 return Enum.ToObject(underlyingType, enumInt);
             return Activator.CreateInstance(underlyingType);
         }
 
-        return Convert.ChangeType(value, underlyingType);
+        return Convert.ChangeType(value, underlyingType, CultureInfo.InvariantCulture);
+    }
+
+    /// <summary>
+    /// 将字符串值转换为目标类型，支持使用格式字符串进行精确解析
+    /// </summary>
+    /// <param name="value">要转换的字符串</param>
+    /// <param name="targetType">目标类型</param>
+    /// <param name="format">格式字符串，用于 DateTime/DateTimeOffset/TimeSpan 的精确解析</param>
+    /// <returns>转换后的值</returns>
+    public static object? ConvertValue(string value, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] Type targetType, string? format)
+    {
+        if (!string.IsNullOrEmpty(format))
+        {
+            var underlyingType = Nullable.GetUnderlyingType(targetType) ?? targetType;
+
+            if (underlyingType == typeof(DateTime))
+            {
+                if (DateTime.TryParseExact(value, format, CultureInfo.InvariantCulture, DateTimeStyles.None, out var dt))
+                    return dt;
+            }
+            else if (underlyingType == typeof(DateTimeOffset))
+            {
+                if (DateTimeOffset.TryParseExact(value, format, CultureInfo.InvariantCulture, DateTimeStyles.None, out var dto))
+                    return dto;
+            }
+            else if (underlyingType == typeof(TimeSpan))
+            {
+                if (TimeSpan.TryParseExact(value, format, CultureInfo.InvariantCulture, out var ts))
+                    return ts;
+            }
+        }
+
+        return ConvertValue(value, targetType);
     }
 
     /// <summary>
@@ -1317,20 +1353,20 @@ public sealed class ExcelReader : IExcelReader
     /// </summary>
     /// <typeparam name="T">实体类型</typeparam>
     /// <returns>属性名字典（不区分大小写），键包括属性名和 ExcelColumn.Name</returns>
-    private static Dictionary<string, PropertyInfo> BuildPropertyMap<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T>() where T : class
+    private static Dictionary<string, (PropertyInfo Property, string? Format)> BuildPropertyMap<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T>() where T : class
     {
         var type = typeof(T);
         var props = type.GetProperties(BindingFlags.Public | BindingFlags.Instance)
             .Where(p => p.CanWrite && p.GetIndexParameters().Length == 0)
             .Where(p => p.GetCustomAttributes(typeof(ExcelColumnAttribute), false).FirstOrDefault() is not ExcelColumnAttribute attr || !attr.Ignore);
 
-        var dict = new Dictionary<string, PropertyInfo>(StringComparer.OrdinalIgnoreCase);
+        var dict = new Dictionary<string, (PropertyInfo Property, string? Format)>(StringComparer.OrdinalIgnoreCase);
         foreach (var prop in props)
         {
-            dict[prop.Name] = prop;
             var attr = prop.GetCustomAttributes(typeof(ExcelColumnAttribute), false).FirstOrDefault() as ExcelColumnAttribute;
+            dict[prop.Name] = (prop, attr?.Format);
             if (attr?.Name != null && !dict.ContainsKey(attr.Name))
-                dict[attr.Name] = prop;
+                dict[attr.Name] = (prop, attr?.Format);
         }
 
         return dict;

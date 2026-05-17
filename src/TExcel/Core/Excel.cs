@@ -276,10 +276,11 @@ public static partial class Excel
     /// <param name="path">文件路径</param>
     /// <param name="sheetName">Sheet 名称，如果为 null 则读取第一个 Sheet</param>
     /// <param name="hasHeader">是否包含列头，默认为 true</param>
+    /// <param name="onConvertError">转换错误回调，接收原始值和异常</param>
     /// <returns>实体列表</returns>
-    public static IEnumerable<T> Query<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T>(string path, string? sheetName = null, bool hasHeader = true) where T : class, new()
+    public static IEnumerable<T> Query<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T>(string path, string? sheetName = null, bool hasHeader = true, Action<string, Exception>? onConvertError = null) where T : class, new()
     {
-        using var reader = new ExcelReader(path);
+        using var reader = new ExcelReader(path, onConvertError);
         foreach (var item in reader.ReadSheet<T>(sheetName, hasHeader))
             yield return item;
     }
@@ -291,10 +292,11 @@ public static partial class Excel
     /// <param name="stream">输入流</param>
     /// <param name="sheetName">Sheet 名称，如果为 null 则读取第一个 Sheet</param>
     /// <param name="hasHeader">是否包含列头，默认为 true</param>
+    /// <param name="onConvertError">转换错误回调，接收原始值和异常</param>
     /// <returns>实体列表</returns>
-    public static IEnumerable<T> Query<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T>(Stream stream, string? sheetName = null, bool hasHeader = true) where T : class, new()
+    public static IEnumerable<T> Query<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T>(Stream stream, string? sheetName = null, bool hasHeader = true, Action<string, Exception>? onConvertError = null) where T : class, new()
     {
-        using var reader = new ExcelReader(stream);
+        using var reader = new ExcelReader(stream, leaveOpen: true, onConvertError);
         foreach (var item in reader.ReadSheet<T>(sheetName, hasHeader))
             yield return item;
     }
@@ -307,10 +309,11 @@ public static partial class Excel
     /// <param name="sheetName">Sheet 名称，如果为 null 则读取第一个 Sheet</param>
     /// <param name="hasHeader">是否包含列头，默认为 true</param>
     /// <param name="cancellationToken">取消令牌</param>
+    /// <param name="onConvertError">转换错误回调，接收原始值和异常</param>
     /// <returns>实体列表的异步枚举</returns>
-    public static async IAsyncEnumerable<T> QueryAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T>(string path, string? sheetName = null, bool hasHeader = true, [EnumeratorCancellation] CancellationToken cancellationToken = default) where T : class, new()
+    public static async IAsyncEnumerable<T> QueryAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T>(string path, string? sheetName = null, bool hasHeader = true, Action<string, Exception>? onConvertError = null, [EnumeratorCancellation] CancellationToken cancellationToken = default) where T : class, new()
     {
-        using var reader = new ExcelReader(path);
+        using var reader = new ExcelReader(path, onConvertError);
         await foreach (var item in reader.ReadSheetAsync<T>(sheetName, hasHeader, cancellationToken).ConfigureAwait(false))
             yield return item;
     }
@@ -323,10 +326,11 @@ public static partial class Excel
     /// <param name="sheetName">Sheet 名称，如果为 null 则读取第一个 Sheet</param>
     /// <param name="hasHeader">是否包含列头，默认为 true</param>
     /// <param name="cancellationToken">取消令牌</param>
+    /// <param name="onConvertError">转换错误回调，接收原始值和异常</param>
     /// <returns>实体列表的异步枚举</returns>
-    public static async IAsyncEnumerable<T> QueryAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T>(Stream stream, string? sheetName = null, bool hasHeader = true, [EnumeratorCancellation] CancellationToken cancellationToken = default) where T : class, new()
+    public static async IAsyncEnumerable<T> QueryAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T>(Stream stream, string? sheetName = null, bool hasHeader = true, Action<string, Exception>? onConvertError = null, [EnumeratorCancellation] CancellationToken cancellationToken = default) where T : class, new()
     {
-        using var reader = new ExcelReader(stream);
+        using var reader = new ExcelReader(stream, leaveOpen: true, onConvertError);
         await foreach (var item in reader.ReadSheetAsync<T>(sheetName, hasHeader, cancellationToken).ConfigureAwait(false))
             yield return item;
     }
@@ -341,10 +345,11 @@ public static partial class Excel
     /// <param name="path">文件路径</param>
     /// <param name="sheetName">Sheet 名称，如果为 null 则读取第一个 Sheet</param>
     /// <param name="hasHeader">是否包含列头，默认为 true</param>
+    /// <param name="onConvertError">转换错误回调，接收原始值和异常</param>
     /// <returns>字典列表</returns>
-    public static IEnumerable<IDictionary<string, string?>> QueryAsDictionary(string path, string? sheetName = null, bool hasHeader = true)
+    public static IEnumerable<IDictionary<string, string?>> QueryAsDictionary(string path, string? sheetName = null, bool hasHeader = true, Action<string, Exception>? onConvertError = null)
     {
-        using var reader = new ExcelReader(path);
+        using var reader = new ExcelReader(path, onConvertError);
         foreach (var item in reader.ReadSheetAsDictionary(sheetName, hasHeader))
             yield return item;
     }
@@ -355,10 +360,11 @@ public static partial class Excel
     /// <param name="stream">输入流</param>
     /// <param name="sheetName">Sheet 名称，如果为 null 则读取第一个 Sheet</param>
     /// <param name="hasHeader">是否包含列头，默认为 true</param>
+    /// <param name="onConvertError">转换错误回调，接收原始值和异常</param>
     /// <returns>字典列表</returns>
-    public static IEnumerable<IDictionary<string, string?>> QueryAsDictionary(Stream stream, string? sheetName = null, bool hasHeader = true)
+    public static IEnumerable<IDictionary<string, string?>> QueryAsDictionary(Stream stream, string? sheetName = null, bool hasHeader = true, Action<string, Exception>? onConvertError = null)
     {
-        using var reader = new ExcelReader(stream);
+        using var reader = new ExcelReader(stream, leaveOpen: true, onConvertError);
         foreach (var item in reader.ReadSheetAsDictionary(sheetName, hasHeader))
             yield return item;
     }
@@ -370,10 +376,11 @@ public static partial class Excel
     /// <param name="sheetName">Sheet 名称，如果为 null 则读取第一个 Sheet</param>
     /// <param name="hasHeader">是否包含列头，默认为 true</param>
     /// <param name="cancellationToken">取消令牌</param>
+    /// <param name="onConvertError">转换错误回调，接收原始值和异常</param>
     /// <returns>字典列表的异步枚举</returns>
-    public static async IAsyncEnumerable<IDictionary<string, string?>> QueryAsDictionaryAsync(string path, string? sheetName = null, bool hasHeader = true, [EnumeratorCancellation] CancellationToken cancellationToken = default)
+    public static async IAsyncEnumerable<IDictionary<string, string?>> QueryAsDictionaryAsync(string path, string? sheetName = null, bool hasHeader = true, Action<string, Exception>? onConvertError = null, [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
-        using var reader = new ExcelReader(path);
+        using var reader = new ExcelReader(path, onConvertError);
         await foreach (var item in reader.ReadSheetAsDictionaryAsync(sheetName, hasHeader, cancellationToken).ConfigureAwait(false))
             yield return item;
     }
@@ -385,10 +392,11 @@ public static partial class Excel
     /// <param name="sheetName">Sheet 名称，如果为 null 则读取第一个 Sheet</param>
     /// <param name="hasHeader">是否包含列头，默认为 true</param>
     /// <param name="cancellationToken">取消令牌</param>
+    /// <param name="onConvertError">转换错误回调，接收原始值和异常</param>
     /// <returns>字典列表的异步枚举</returns>
-    public static async IAsyncEnumerable<IDictionary<string, string?>> QueryAsDictionaryAsync(Stream stream, string? sheetName = null, bool hasHeader = true, [EnumeratorCancellation] CancellationToken cancellationToken = default)
+    public static async IAsyncEnumerable<IDictionary<string, string?>> QueryAsDictionaryAsync(Stream stream, string? sheetName = null, bool hasHeader = true, Action<string, Exception>? onConvertError = null, [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
-        using var reader = new ExcelReader(stream);
+        using var reader = new ExcelReader(stream, leaveOpen: true, onConvertError);
         await foreach (var item in reader.ReadSheetAsDictionaryAsync(sheetName, hasHeader, cancellationToken).ConfigureAwait(false))
             yield return item;
     }
@@ -466,16 +474,18 @@ public static partial class Excel
     /// 创建 Excel 读取器
     /// </summary>
     /// <param name="path">文件路径</param>
+    /// <param name="onConvertError">转换错误回调，接收原始值和异常</param>
     /// <returns>Excel 读取器</returns>
-    public static ExcelReader CreateReader(string path) => new(path);
+    public static ExcelReader CreateReader(string path, Action<string, Exception>? onConvertError = null) => new(path, onConvertError: onConvertError);
 
     /// <summary>
     /// 创建 Excel 读取器
     /// </summary>
     /// <param name="stream">输入流</param>
     /// <param name="leaveOpen">是否保持流打开</param>
+    /// <param name="onConvertError">转换错误回调，接收原始值和异常</param>
     /// <returns>Excel 读取器</returns>
-    public static ExcelReader CreateReader(Stream stream, bool leaveOpen = false) => new(stream, leaveOpen);
+    public static ExcelReader CreateReader(Stream stream, bool leaveOpen = false, Action<string, Exception>? onConvertError = null) => new(stream, leaveOpen, onConvertError);
 
     #endregion
 
@@ -487,7 +497,7 @@ public static partial class Excel
     public static bool SupportExcel(Type type)
     {
         type = Nullable.GetUnderlyingType(type) ?? type;
-        if (type.IsPrimitive || type.IsEnum || type == typeof(byte[]) || type == typeof(string) || type == typeof(DateTime) || type == typeof(DateTimeOffset) || type == typeof(TimeSpan) || type == typeof(Guid))
+        if (type.IsPrimitive || type.IsEnum || type == typeof(byte[]) || type == typeof(string) || type == typeof(DateTime) || type == typeof(DateTimeOffset) || type == typeof(TimeSpan) || type == typeof(Guid) || type == typeof(decimal))
             return true;
 
         return false;

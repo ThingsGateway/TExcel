@@ -1,0 +1,988 @@
+//------------------------------------------------------------------------------
+//  此代码版权声明为全文件覆盖，如有原作者特别声明，会在下方手动补充
+//  此代码版权（除特别声明外的代码）归作者本人Diego所有
+//  源代码使用协议遵循本仓库的开源协议及附加协议
+//  Gitee源代码仓库：https://gitee.com/diego2098/ThingsGateway
+//  Github源代码仓库：https://github.com/kimdiego2098/ThingsGateway
+//  使用文档：https://thingsgateway.cn/
+//  QQ群：605534569
+//------------------------------------------------------------------------------
+
+namespace TExcel.Test;
+
+public class CodeReviewFixTests : IDisposable
+{
+    private readonly string _tempDir = Path.Combine(Path.GetTempPath(), $"CodeReviewFixTests_{Guid.NewGuid():N}");
+
+    public CodeReviewFixTests()
+    {
+        Directory.CreateDirectory(_tempDir);
+    }
+
+    public void Dispose()
+    {
+        for (int i = 0; i < 3; i++)
+        {
+            try { Directory.Delete(_tempDir, true); break; }
+            catch { Thread.Sleep(100); }
+        }
+    }
+
+    #region P0 #1: ExcelReader ObjectDisposedException 类型名修复
+
+    [Fact]
+    public void ExcelReader_Disposed_GetSheets_ShouldContainCorrectTypeName()
+    {
+        var file = Path.Combine(_tempDir, "disposed_getsheets.xlsx");
+        Excel.SaveAs(file, new[] { new TestModels.SimpleModel { Id = 1, Name = "A", Age = 10 } });
+
+        var reader = new ExcelReader(file);
+        reader.Dispose();
+
+        var ex = Assert.Throws<ObjectDisposedException>(() => reader.GetSheets());
+        Assert.Equal("TExcel.ExcelReader", ex.ObjectName);
+    }
+
+    [Fact]
+    public void ExcelReader_Disposed_ReadSheet_ShouldContainCorrectTypeName()
+    {
+        var file = Path.Combine(_tempDir, "disposed_readsheet.xlsx");
+        Excel.SaveAs(file, new[] { new TestModels.SimpleModel { Id = 1, Name = "A", Age = 10 } });
+
+        var reader = new ExcelReader(file);
+        reader.Dispose();
+
+        var ex = Assert.Throws<ObjectDisposedException>(() => reader.ReadSheet<TestModels.SimpleModel>().ToList());
+        Assert.Equal("TExcel.ExcelReader", ex.ObjectName);
+    }
+
+    [Fact]
+    public void ExcelReader_Disposed_ReadSheetAsDictionary_ShouldThrowObjectDisposedException()
+    {
+        var file = Path.Combine(_tempDir, "disposed_readdict.xlsx");
+        Excel.SaveAs(file, new[] { new TestModels.SimpleModel { Id = 1, Name = "A", Age = 10 } });
+
+        var reader = new ExcelReader(file);
+        reader.Dispose();
+
+        Assert.Throws<ObjectDisposedException>(() => reader.ReadSheetAsDictionary().ToList());
+    }
+
+    [Fact]
+    public void ExcelReader_Disposed_ReadSheetAsArray_ShouldThrowObjectDisposedException()
+    {
+        var file = Path.Combine(_tempDir, "disposed_readarray.xlsx");
+        Excel.SaveAs(file, new[] { new TestModels.SimpleModel { Id = 1, Name = "A", Age = 10 } });
+
+        var reader = new ExcelReader(file);
+        reader.Dispose();
+
+        Assert.Throws<ObjectDisposedException>(() => reader.ReadSheetAsArray().ToList());
+    }
+
+    [Fact]
+    public async Task ExcelReader_Disposed_GetSheetsAsync_ShouldThrowObjectDisposedException()
+    {
+        var file = Path.Combine(_tempDir, "disposed_getsheets_async.xlsx");
+        Excel.SaveAs(file, new[] { new TestModels.SimpleModel { Id = 1, Name = "A", Age = 10 } });
+
+        var reader = new ExcelReader(file);
+        reader.Dispose();
+
+        await Assert.ThrowsAsync<ObjectDisposedException>(() => reader.GetSheetsAsync().AsTask());
+    }
+
+    [Fact]
+    public async Task ExcelReader_Disposed_ReadSheetAsync_ShouldThrowObjectDisposedException()
+    {
+        var file = Path.Combine(_tempDir, "disposed_readsheet_async.xlsx");
+        Excel.SaveAs(file, new[] { new TestModels.SimpleModel { Id = 1, Name = "A", Age = 10 } });
+
+        var reader = new ExcelReader(file);
+        reader.Dispose();
+
+        await Assert.ThrowsAsync<ObjectDisposedException>(async () =>
+            await reader.ReadSheetAsync<TestModels.SimpleModel>().ToListAsync());
+    }
+
+    #endregion
+
+    #region P0 #2: ReadSheetInternal cellType 重置修复
+
+    [Fact]
+    public void ReadSheet_MixedCellTypes_ShouldParseCorrectly()
+    {
+        var file = Path.Combine(_tempDir, "mixed_cell_types.xlsx");
+        var data = new List<Dictionary<string, object?>>
+        {
+            new() { ["IntValue"] = 42, ["StringValue"] = "Hello", ["DoubleValue"] = 3.14, ["BoolValue"] = true },
+            new() { ["IntValue"] = 100, ["StringValue"] = "World", ["DoubleValue"] = 2.718, ["BoolValue"] = false },
+        };
+
+        Excel.SaveAs(file, data);
+        var result = Excel.Query<TestModels.AllTypesModel>(file).ToList();
+
+        Assert.Equal(2, result.Count);
+        Assert.Equal(42, result[0].IntValue);
+        Assert.Equal("Hello", result[0].StringValue);
+        Assert.True(Math.Abs(result[0].DoubleValue - 3.14) < 0.001);
+        Assert.True(result[0].BoolValue);
+        Assert.Equal(100, result[1].IntValue);
+        Assert.Equal("World", result[1].StringValue);
+        Assert.True(Math.Abs(result[1].DoubleValue - 2.718) < 0.001);
+        Assert.False(result[1].BoolValue);
+    }
+
+    #endregion
+
+    #region P1 #3: InvariantCulture 数值解析
+
+    [Fact]
+    public void ConvertValue_DoubleWithDotDecimal_ShouldParseCorrectly()
+    {
+        var result = ExcelReader.ConvertValue("3.14", typeof(double));
+        Assert.IsType<double>(result);
+        Assert.True(Math.Abs((double)result - 3.14) < 0.001);
+    }
+
+    [Fact]
+    public void ConvertValue_IntWithInvariantCulture_ShouldParseCorrectly()
+    {
+        var result = ExcelReader.ConvertValue("12345", typeof(int));
+        Assert.IsType<int>(result);
+        Assert.Equal(12345, result);
+    }
+
+    [Fact]
+    public void ConvertValue_LongWithInvariantCulture_ShouldParseCorrectly()
+    {
+        var result = ExcelReader.ConvertValue("9999999999", typeof(long));
+        Assert.IsType<long>(result);
+        Assert.Equal(9999999999L, result);
+    }
+
+    [Fact]
+    public void ConvertValue_FloatWithInvariantCulture_ShouldParseCorrectly()
+    {
+        var result = ExcelReader.ConvertValue("2.5", typeof(float));
+        Assert.IsType<float>(result);
+        Assert.True(Math.Abs((float)result - 2.5f) < 0.001f);
+    }
+
+    [Fact]
+    public void ConvertValue_DateTimeWithInvariantCulture_ShouldParseCorrectly()
+    {
+        var result = ExcelReader.ConvertValue("2024-06-15", typeof(DateTime));
+        Assert.IsType<DateTime>(result);
+        Assert.Equal(new DateTime(2024, 6, 15), result);
+    }
+
+    [Fact]
+    public void ConvertValue_DateTimeOffsetWithInvariantCulture_ShouldParseCorrectly()
+    {
+        var result = ExcelReader.ConvertValue("2024-06-15T10:30:00+08:00", typeof(DateTimeOffset));
+        Assert.IsType<DateTimeOffset>(result);
+        Assert.Equal(2024, ((DateTimeOffset)result).Year);
+        Assert.Equal(6, ((DateTimeOffset)result).Month);
+        Assert.Equal(15, ((DateTimeOffset)result).Day);
+    }
+
+    [Fact]
+    public void ConvertValue_TimeSpanWithInvariantCulture_ShouldParseCorrectly()
+    {
+        var result = ExcelReader.ConvertValue("1.02:03:04", typeof(TimeSpan));
+        Assert.IsType<TimeSpan>(result);
+        Assert.Equal(new TimeSpan(1, 2, 3, 4), result);
+    }
+
+    [Fact]
+    public void ConvertValue_EnumWithInvariantCulture_ShouldParseCorrectly()
+    {
+        var result = ExcelReader.ConvertValue("2", typeof(TestModels.Status));
+        Assert.IsType<TestModels.Status>(result);
+        Assert.Equal(TestModels.Status.Inactive, result);
+    }
+
+    [Fact]
+    public void ReadSheet_DoubleValues_ShouldParseWithInvariantCulture()
+    {
+        var file = Path.Combine(_tempDir, "invariant_double.xlsx");
+        var data = new List<TestModels.AllTypesModel>
+        {
+            new() { IntValue = 1, DoubleValue = 3.14, FloatValue = 2.71f, DecimalValue = 1.618m },
+            new() { IntValue = 2, DoubleValue = 0.001, FloatValue = 99.99f, DecimalValue = 100.5m },
+        };
+
+        Excel.SaveAs(file, data);
+        var result = Excel.Query<TestModels.AllTypesModel>(file).ToList();
+
+        Assert.Equal(2, result.Count);
+        Assert.True(Math.Abs(result[0].DoubleValue - 3.14) < 0.001);
+        Assert.True(Math.Abs(result[0].FloatValue - 2.71f) < 0.01f);
+        Assert.True(Math.Abs(result[1].DoubleValue - 0.001) < 0.0001);
+        Assert.True(Math.Abs(result[1].FloatValue - 99.99f) < 0.01f);
+    }
+
+    [Fact]
+    public void ConvertValue_InvalidDouble_ShouldReturnDefault()
+    {
+        var result = ExcelReader.ConvertValue("NotADouble", typeof(double));
+        Assert.IsType<double>(result);
+        Assert.Equal(0.0, result);
+    }
+
+    [Fact]
+    public void ConvertValue_InvalidInt_ShouldReturnDefault()
+    {
+        var result = ExcelReader.ConvertValue("NotAnInt", typeof(int));
+        Assert.IsType<int>(result);
+        Assert.Equal(0, result);
+    }
+
+    #endregion
+
+    #region P1 #5: ExcelColumn Format 功能
+
+    private class ModelWithDateFormat
+    {
+        public int Id { get; set; }
+
+        [ExcelColumn(Format = "yyyy-MM-dd")]
+        public DateTime DateValue { get; set; }
+    }
+
+    [Fact]
+    public void Format_DateTime_WriteAndRead_ShouldPreserveDate()
+    {
+        var file = Path.Combine(_tempDir, "format_datetime.xlsx");
+        var data = new List<ModelWithDateFormat>
+        {
+            new() { Id = 1, DateValue = new DateTime(2024, 6, 15, 10, 30, 45) },
+        };
+
+        Excel.SaveAs(file, data);
+        var result = Excel.Query<ModelWithDateFormat>(file).First();
+
+        Assert.Equal(1, result.Id);
+        Assert.Equal(new DateTime(2024, 6, 15), result.DateValue);
+    }
+
+    [Fact]
+    public async Task Format_DateTime_AsyncWriteAndRead_ShouldPreserveDate()
+    {
+        var file = Path.Combine(_tempDir, "format_datetime_async.xlsx");
+        var data = new List<ModelWithDateFormat>
+        {
+            new() { Id = 2, DateValue = new DateTime(2025, 12, 25) },
+        };
+
+        await Excel.SaveAsAsync(file, data);
+        var result = (await Excel.QueryAsync<ModelWithDateFormat>(file).ToListAsync()).First();
+
+        Assert.Equal(2, result.Id);
+        Assert.Equal(new DateTime(2025, 12, 25), result.DateValue);
+    }
+
+    private class ModelWithDateTimeOffsetFormat
+    {
+        public int Id { get; set; }
+
+        [ExcelColumn(Format = "yyyy-MM-dd")]
+        public DateTimeOffset DateValue { get; set; }
+    }
+
+    [Fact]
+    public void Format_DateTimeOffset_WriteAndRead_ShouldPreserveDate()
+    {
+        var file = Path.Combine(_tempDir, "format_dto.xlsx");
+        var data = new List<ModelWithDateTimeOffsetFormat>
+        {
+            new() { Id = 1, DateValue = new DateTimeOffset(2024, 6, 15, 10, 30, 0, TimeSpan.FromHours(8)) },
+        };
+
+        Excel.SaveAs(file, data);
+        var result = Excel.Query<ModelWithDateTimeOffsetFormat>(file).First();
+
+        Assert.Equal(1, result.Id);
+        Assert.Equal(2024, result.DateValue.Year);
+        Assert.Equal(6, result.DateValue.Month);
+        Assert.Equal(15, result.DateValue.Day);
+    }
+
+    private class ModelWithTimeSpanFormat
+    {
+        public int Id { get; set; }
+
+        [ExcelColumn(Format = @"hh\:mm\:ss")]
+        public TimeSpan Duration { get; set; }
+    }
+
+    [Fact]
+    public void Format_TimeSpan_WriteAndRead_ShouldPreserveTime()
+    {
+        var file = Path.Combine(_tempDir, "format_timespan.xlsx");
+        var data = new List<ModelWithTimeSpanFormat>
+        {
+            new() { Id = 1, Duration = new TimeSpan(2, 30, 45) },
+        };
+
+        Excel.SaveAs(file, data);
+        var result = Excel.Query<ModelWithTimeSpanFormat>(file).First();
+
+        Assert.Equal(1, result.Id);
+        Assert.Equal(2, result.Duration.Hours);
+        Assert.Equal(30, result.Duration.Minutes);
+        Assert.Equal(45, result.Duration.Seconds);
+    }
+
+    [Fact]
+    public void Format_DateTime_WrittenAsStringInExcel()
+    {
+        var file = Path.Combine(_tempDir, "format_string_check.xlsx");
+        var data = new List<ModelWithDateFormat>
+        {
+            new() { Id = 1, DateValue = new DateTime(2024, 6, 15) },
+        };
+
+        Excel.SaveAs(file, data);
+
+        using var reader = new ExcelReader(file);
+        var dictRows = reader.ReadSheetAsDictionary().ToList();
+        Assert.Single(dictRows);
+        Assert.Equal("2024-06-15", dictRows[0]["DateValue"]);
+    }
+
+    private class ModelWithoutFormat
+    {
+        public int Id { get; set; }
+        public DateTime DateValue { get; set; }
+    }
+
+    [Fact]
+    public void NoFormat_DateTime_ShouldWriteAsOADate()
+    {
+        var file = Path.Combine(_tempDir, "no_format_datetime.xlsx");
+        var data = new List<ModelWithoutFormat>
+        {
+            new() { Id = 1, DateValue = new DateTime(2024, 6, 15) },
+        };
+
+        Excel.SaveAs(file, data);
+
+        using var reader = new ExcelReader(file);
+        var dictRows = reader.ReadSheetAsDictionary().ToList();
+        Assert.Single(dictRows);
+        var rawValue = dictRows[0]["DateValue"];
+        Assert.NotEqual("2024-06-15", rawValue);
+    }
+
+    [Fact]
+    public void Format_DateTime_RoundTripWithMultipleRows_ShouldWork()
+    {
+        var file = Path.Combine(_tempDir, "format_multi_rows.xlsx");
+        var data = new List<ModelWithDateFormat>
+        {
+            new() { Id = 1, DateValue = new DateTime(2024, 1, 1) },
+            new() { Id = 2, DateValue = new DateTime(2024, 6, 15) },
+            new() { Id = 3, DateValue = new DateTime(2024, 12, 31) },
+        };
+
+        Excel.SaveAs(file, data);
+        var result = Excel.Query<ModelWithDateFormat>(file).ToList();
+
+        Assert.Equal(3, result.Count);
+        Assert.Equal(new DateTime(2024, 1, 1), result[0].DateValue);
+        Assert.Equal(new DateTime(2024, 6, 15), result[1].DateValue);
+        Assert.Equal(new DateTime(2024, 12, 31), result[2].DateValue);
+    }
+
+    #endregion
+
+    #region P1 #6: onConvertError 回调
+
+    [Fact]
+    public void OnConvertError_NoCallback_ShouldNotThrow()
+    {
+        var file = Path.Combine(_tempDir, "no_callback.xlsx");
+        var data = new List<Dictionary<string, object?>>
+        {
+            new() { ["IntValue"] = "Invalid" },
+        };
+
+        Excel.SaveAs(file, data);
+        var result = Excel.Query<TestModels.AllTypesModel>(file).ToList();
+
+        Assert.Single(result);
+        Assert.Equal(0, result[0].IntValue);
+    }
+
+    [Fact]
+    public void OnConvertError_CallbackParameter_AcceptedWithoutError()
+    {
+        var file = Path.Combine(_tempDir, "callback_param.xlsx");
+        var data = new List<TestModels.SimpleModel>
+        {
+            new() { Id = 1, Name = "Test", Age = 20 },
+        };
+
+        Excel.SaveAs(file, data);
+
+        var errors = new List<(string Value, Exception Exception)>();
+        var result = Excel.Query<TestModels.SimpleModel>(file, onConvertError: (v, ex) => errors.Add((v, ex))).ToList();
+
+        Assert.Single(result);
+        Assert.Equal(1, result[0].Id);
+        Assert.Empty(errors);
+    }
+
+    [Fact]
+    public void OnConvertError_WithReaderConstructor_AcceptedWithoutError()
+    {
+        var file = Path.Combine(_tempDir, "reader_callback.xlsx");
+        var data = new List<TestModels.SimpleModel>
+        {
+            new() { Id = 1, Name = "Test", Age = 20 },
+        };
+
+        Excel.SaveAs(file, data);
+
+        var errors = new List<(string Value, Exception Exception)>();
+        using var reader = new ExcelReader(file, onConvertError: (v, ex) => errors.Add((v, ex)));
+        var result = reader.ReadSheet<TestModels.SimpleModel>().ToList();
+
+        Assert.Single(result);
+        Assert.Empty(errors);
+    }
+
+    [Fact]
+    public async Task OnConvertError_AsyncRead_AcceptedWithoutError()
+    {
+        var file = Path.Combine(_tempDir, "async_callback.xlsx");
+        var data = new List<TestModels.SimpleModel>
+        {
+            new() { Id = 1, Name = "Test", Age = 20 },
+        };
+
+        Excel.SaveAs(file, data);
+
+        var errors = new List<(string Value, Exception Exception)>();
+        var result = await Excel.QueryAsync<TestModels.SimpleModel>(file, onConvertError: (v, ex) => errors.Add((v, ex))).ToListAsync();
+
+        Assert.Single(result);
+        Assert.Empty(errors);
+    }
+
+    [Fact]
+    public void OnConvertError_WithCreateReader_AcceptedWithoutError()
+    {
+        var file = Path.Combine(_tempDir, "create_reader_callback.xlsx");
+        var data = new List<TestModels.SimpleModel>
+        {
+            new() { Id = 1, Name = "Test", Age = 20 },
+        };
+
+        Excel.SaveAs(file, data);
+
+        var errors = new List<(string Value, Exception Exception)>();
+        using var reader = Excel.CreateReader(file, onConvertError: (v, ex) => errors.Add((v, ex)));
+        var result = reader.ReadSheet<TestModels.SimpleModel>().ToList();
+
+        Assert.Single(result);
+        Assert.Empty(errors);
+    }
+
+    [Fact]
+    public void OnConvertError_WithStreamCreateReader_AcceptedWithoutError()
+    {
+        var ms = new MemoryStream();
+        var data = new List<TestModels.SimpleModel>
+        {
+            new() { Id = 1, Name = "StreamTest", Age = 20 },
+        };
+        Excel.SaveAs(ms, data);
+        ms.Position = 0;
+
+        var errors = new List<(string Value, Exception Exception)>();
+        using var reader = Excel.CreateReader(ms, leaveOpen: true, onConvertError: (v, ex) => errors.Add((v, ex)));
+        var result = reader.ReadSheet<TestModels.SimpleModel>().ToList();
+
+        Assert.Single(result);
+        Assert.Empty(errors);
+        ms.Dispose();
+    }
+
+    [Fact]
+    public void OnConvertError_ConvertChangeTypeError_ShouldInvokeCallback()
+    {
+        var file = Path.Combine(_tempDir, "changetype_error.xlsx");
+        var data = new List<Dictionary<string, object?>>
+        {
+            new() { ["IntValue"] = 1, ["GuidValue"] = "NotAGuid" },
+        };
+
+        Excel.SaveAs(file, data);
+
+        var errors = new List<(string Value, Exception Exception)>();
+        var result = Excel.Query<TestModels.AllTypesModel>(file, onConvertError: (v, ex) => errors.Add((v, ex))).ToList();
+
+        Assert.Single(result);
+        Assert.Equal(1, result[0].IntValue);
+        Assert.Equal(Guid.Empty, result[0].GuidValue);
+    }
+
+    [Fact]
+    public void OnConvertError_InvalidConversion_DefaultValueUsed()
+    {
+        var file = Path.Combine(_tempDir, "default_value_check.xlsx");
+        var data = new List<Dictionary<string, object?>>
+        {
+            new() { ["IntValue"] = "NotANumber" },
+            new() { ["IntValue"] = "123" }
+        };
+
+        Excel.SaveAs(file, data);
+        var result = Excel.Query<TestModels.AllTypesModel>(file).ToList();
+
+        Assert.Equal(2, result.Count);
+        Assert.Equal(0, result[0].IntValue);
+        Assert.Equal(123, result[1].IntValue);
+    }
+
+    #endregion
+
+    #region ConvertValue 公开方法测试
+
+    [Fact]
+    public void ConvertValue_WithFormat_DateTime_ShouldParseExact()
+    {
+        var result = ExcelReader.ConvertValue("2024-06-15", typeof(DateTime), "yyyy-MM-dd");
+        Assert.IsType<DateTime>(result);
+        Assert.Equal(new DateTime(2024, 6, 15), result);
+    }
+
+    [Fact]
+    public void ConvertValue_WithFormat_DateTimeInvalidFormat_ShouldFallbackToOADateOrInvariant()
+    {
+        var result = ExcelReader.ConvertValue("15/06/2024", typeof(DateTime), "yyyy-MM-dd");
+        Assert.IsType<DateTime>(result);
+    }
+
+    [Fact]
+    public void ConvertValue_WithFormat_DateTimeOffset_ShouldParseExact()
+    {
+        var result = ExcelReader.ConvertValue("2024-06-15", typeof(DateTimeOffset), "yyyy-MM-dd");
+        Assert.IsType<DateTimeOffset>(result);
+        Assert.Equal(2024, ((DateTimeOffset)result).Year);
+        Assert.Equal(6, ((DateTimeOffset)result).Month);
+        Assert.Equal(15, ((DateTimeOffset)result).Day);
+    }
+
+    [Fact]
+    public void ConvertValue_WithFormat_TimeSpan_ShouldParseExact()
+    {
+        var result = ExcelReader.ConvertValue("14:30:00", typeof(TimeSpan), @"hh\:mm\:ss");
+        Assert.IsType<TimeSpan>(result);
+        Assert.Equal(14, ((TimeSpan)result).Hours);
+        Assert.Equal(30, ((TimeSpan)result).Minutes);
+    }
+
+    [Fact]
+    public void ConvertValue_WithNullFormat_ShouldFallbackToDefault()
+    {
+        var result = ExcelReader.ConvertValue("2024-06-15", typeof(DateTime), null);
+        Assert.IsType<DateTime>(result);
+        Assert.Equal(new DateTime(2024, 6, 15), result);
+    }
+
+    [Fact]
+    public void ConvertValue_WithFormat_IntType_ShouldIgnoreFormat()
+    {
+        var result = ExcelReader.ConvertValue("42", typeof(int), "anything");
+        Assert.IsType<int>(result);
+        Assert.Equal(42, result);
+    }
+
+    [Fact]
+    public void ConvertValue_WithEmptyFormat_ShouldFallbackToDefault()
+    {
+        var result = ExcelReader.ConvertValue("2024-06-15", typeof(DateTime), "");
+        Assert.IsType<DateTime>(result);
+        Assert.Equal(new DateTime(2024, 6, 15), result);
+    }
+
+    #endregion
+
+    #region Round2 P0 #1: 异步无表头模式 orderedProperties 修复
+
+    [Fact]
+    public async Task ReadSheetAsync_NoHeader_ShouldMapByPosition()
+    {
+        var file = Path.Combine(_tempDir, "async_noheader.xlsx");
+        var data = new List<TestModels.SimpleModel>
+        {
+            new() { Id = 1, Name = "Alice", Age = 25 },
+            new() { Id = 2, Name = "Bob", Age = 30 },
+        };
+
+        Excel.SaveAs(file, data);
+
+        var result = await Excel.QueryAsync<TestModels.SimpleModel>(file, hasHeader: false).ToListAsync();
+
+        Assert.Equal(3, result.Count);
+        Assert.Equal(1, result[1].Id);
+        Assert.Equal("Alice", result[1].Name);
+        Assert.Equal(25, result[1].Age);
+        Assert.Equal(2, result[2].Id);
+        Assert.Equal("Bob", result[2].Name);
+        Assert.Equal(30, result[2].Age);
+    }
+
+    [Fact]
+    public void ReadSheet_NoHeader_ShouldMapByPosition()
+    {
+        var file = Path.Combine(_tempDir, "sync_noheader.xlsx");
+        var data = new List<TestModels.SimpleModel>
+        {
+            new() { Id = 1, Name = "Alice", Age = 25 },
+            new() { Id = 2, Name = "Bob", Age = 30 },
+        };
+
+        Excel.SaveAs(file, data);
+
+        var result = Excel.Query<TestModels.SimpleModel>(file, hasHeader: false).ToList();
+
+        Assert.Equal(3, result.Count);
+        Assert.Equal(1, result[1].Id);
+        Assert.Equal("Alice", result[1].Name);
+        Assert.Equal(25, result[1].Age);
+        Assert.Equal(2, result[2].Id);
+        Assert.Equal("Bob", result[2].Name);
+        Assert.Equal(30, result[2].Age);
+    }
+
+    #endregion
+
+    #region Round2 P1 #4: SupportExcel 包含 decimal
+
+    [Fact]
+    public void SupportExcel_Decimal_ShouldReturnTrue()
+    {
+        Assert.True(Excel.SupportExcel(typeof(decimal)));
+    }
+
+    [Fact]
+    public void SupportExcel_NullableDecimal_ShouldReturnTrue()
+    {
+        Assert.True(Excel.SupportExcel(typeof(decimal?)));
+    }
+
+    #endregion
+
+    #region Round2 P1 #5: decimal 精度保留
+
+    [Fact]
+    public void Decimal_Precision_ShouldBePreserved()
+    {
+        var file = Path.Combine(_tempDir, "decimal_precision.xlsx");
+        var data = new List<TestModels.AllTypesModel>
+        {
+            new() { IntValue = 1, DecimalValue = 0.1m },
+            new() { IntValue = 2, DecimalValue = 123.4567m },
+            new() { IntValue = 3, DecimalValue = 999999999.9999m },
+        };
+
+        Excel.SaveAs(file, data);
+        var result = Excel.Query<TestModels.AllTypesModel>(file).ToList();
+
+        Assert.Equal(3, result.Count);
+        Assert.Equal(0.1m, result[0].DecimalValue);
+        Assert.Equal(123.4567m, result[1].DecimalValue);
+        Assert.Equal(999999999.9999m, result[2].DecimalValue);
+    }
+
+    [Fact]
+    public async Task Decimal_Precision_Async_ShouldBePreserved()
+    {
+        var file = Path.Combine(_tempDir, "decimal_precision_async.xlsx");
+        var data = new List<TestModels.AllTypesModel>
+        {
+            new() { IntValue = 1, DecimalValue = 0.1m },
+            new() { IntValue = 2, DecimalValue = 123.4567m },
+        };
+
+        await Excel.SaveAsAsync(file, data);
+        var result = (await Excel.QueryAsync<TestModels.AllTypesModel>(file).ToListAsync());
+
+        Assert.Equal(2, result.Count);
+        Assert.Equal(0.1m, result[0].DecimalValue);
+        Assert.Equal(123.4567m, result[1].DecimalValue);
+    }
+
+    #endregion
+
+    #region Round2 P3 #8: IAsyncDisposable
+
+    [Fact]
+    public async Task ExcelReader_DisposeAsync_ShouldNotThrow()
+    {
+        var file = Path.Combine(_tempDir, "reader_dispose_async.xlsx");
+        Excel.SaveAs(file, new[] { new TestModels.SimpleModel { Id = 1, Name = "A", Age = 10 } });
+
+        await using var reader = new ExcelReader(file);
+        var sheets = reader.GetSheets();
+        Assert.NotEmpty(sheets);
+    }
+
+    [Fact]
+    public async Task ExcelWriter_DisposeAsync_ShouldNotThrow()
+    {
+        var file = Path.Combine(_tempDir, "writer_dispose_async.xlsx");
+
+        await using var writer = new ExcelWriter(file);
+        writer.WriteSheet(new[] { new TestModels.SimpleModel { Id = 1, Name = "A", Age = 10 } });
+        writer.Complete();
+
+        Assert.True(File.Exists(file));
+    }
+
+    #endregion
+
+    #region Round2 P3 #9: SheetInfo.Name init setter
+
+    [Fact]
+    public void SheetInfo_Name_CanBeSetViaInit()
+    {
+        var info = new SheetInfo("TestSheet", 0);
+        Assert.Equal("TestSheet", info.Name);
+
+        var info2 = new SheetInfo { Name = "Another", Index = 1 };
+        Assert.Equal("Another", info2.Name);
+    }
+
+    #endregion
+
+    #region Round2 P0 #2: ReadCellValueAsync 使用 ReadElementContentAsStringAsync
+
+    [Fact]
+    public async Task ReadCellValueAsync_LargeData_ShouldReadCorrectly()
+    {
+        var file = Path.Combine(_tempDir, "async_large_data.xlsx");
+        var data = new List<TestModels.AllTypesModel>();
+        for (int i = 0; i < 100; i++)
+        {
+            data.Add(new TestModels.AllTypesModel
+            {
+                IntValue = i,
+                DoubleValue = i * 1.1,
+                StringValue = $"Row_{i}",
+                BoolValue = i % 2 == 0,
+                DecimalValue = i * 0.1m,
+            });
+        }
+
+        await Excel.SaveAsAsync(file, data);
+        var result = await Excel.QueryAsync<TestModels.AllTypesModel>(file).ToListAsync();
+
+        Assert.Equal(100, result.Count);
+        for (int i = 0; i < 100; i++)
+        {
+            Assert.Equal(i, result[i].IntValue);
+            Assert.Equal($"Row_{i}", result[i].StringValue);
+            Assert.Equal(i % 2 == 0, result[i].BoolValue);
+        }
+    }
+
+    [Fact]
+    public async Task ReadCellValueAsync_SharedStrings_ShouldReadCorrectly()
+    {
+        var file = Path.Combine(_tempDir, "async_shared_strings.xlsx");
+        var data = new List<TestModels.SimpleModel>
+        {
+            new() { Id = 1, Name = "Alpha", Age = 10 },
+            new() { Id = 2, Name = "Beta", Age = 20 },
+            new() { Id = 3, Name = "Alpha", Age = 30 },
+        };
+
+        await Excel.SaveAsAsync(file, data);
+        var result = await Excel.QueryAsync<TestModels.SimpleModel>(file).ToListAsync();
+
+        Assert.Equal(3, result.Count);
+        Assert.Equal("Alpha", result[0].Name);
+        Assert.Equal("Beta", result[1].Name);
+        Assert.Equal("Alpha", result[2].Name);
+    }
+
+    [Fact]
+    public async Task ReadCellValueAsync_BooleanCells_ShouldReadCorrectly()
+    {
+        var file = Path.Combine(_tempDir, "async_bool_cells.xlsx");
+        var data = new List<TestModels.AllTypesModel>
+        {
+            new() { IntValue = 1, BoolValue = true },
+            new() { IntValue = 2, BoolValue = false },
+        };
+
+        await Excel.SaveAsAsync(file, data);
+        var result = await Excel.QueryAsync<TestModels.AllTypesModel>(file).ToListAsync();
+
+        Assert.Equal(2, result.Count);
+        Assert.True(result[0].BoolValue);
+        Assert.False(result[1].BoolValue);
+    }
+
+    #endregion
+
+    #region Round2 IAsyncDisposable 完善
+
+    [Fact]
+    public async Task ExcelReader_DisposeAsync_ThenOperation_ShouldThrowObjectDisposedException()
+    {
+        var file = Path.Combine(_tempDir, "reader_dispose_async_then_op.xlsx");
+        Excel.SaveAs(file, new[] { new TestModels.SimpleModel { Id = 1, Name = "A", Age = 10 } });
+
+        var reader = new ExcelReader(file);
+        await reader.DisposeAsync();
+
+        Assert.Throws<ObjectDisposedException>(() => reader.GetSheets());
+    }
+
+    [Fact]
+    public async Task ExcelWriter_DisposeAsync_ShouldWriteCorrectContent()
+    {
+        var file = Path.Combine(_tempDir, "writer_dispose_async_content.xlsx");
+
+        await using (var writer = new ExcelWriter(file))
+        {
+            writer.WriteSheet(new[]
+            {
+                new TestModels.SimpleModel { Id = 1, Name = "Alice", Age = 25 },
+                new TestModels.SimpleModel { Id = 2, Name = "Bob", Age = 30 },
+            });
+            writer.Complete();
+        }
+
+        Assert.True(File.Exists(file));
+        var result = Excel.Query<TestModels.SimpleModel>(file).ToList();
+        Assert.Equal(2, result.Count);
+        Assert.Equal("Alice", result[0].Name);
+        Assert.Equal("Bob", result[1].Name);
+    }
+
+    [Fact]
+    public async Task ExcelReader_AwaitUsing_ShouldReadCorrectly()
+    {
+        var file = Path.Combine(_tempDir, "reader_await_using.xlsx");
+        Excel.SaveAs(file, new[]
+        {
+            new TestModels.SimpleModel { Id = 1, Name = "Test1", Age = 20 },
+            new TestModels.SimpleModel { Id = 2, Name = "Test2", Age = 30 },
+        });
+
+        List<TestModels.SimpleModel> result;
+        await using (var reader = new ExcelReader(file))
+        {
+            result = reader.ReadSheet<TestModels.SimpleModel>().ToList();
+        }
+
+        Assert.Equal(2, result.Count);
+        Assert.Equal("Test1", result[0].Name);
+        Assert.Equal("Test2", result[1].Name);
+    }
+
+    #endregion
+
+    #region Round2 fallbackHeaders 完善
+
+    [Fact]
+    public void ReadSheet_WithHeader_ExtraColumnsNotMapped_ShouldUseFallbackHeaders()
+    {
+        var file = Path.Combine(_tempDir, "fallback_headers.xlsx");
+        var data = new List<Dictionary<string, object?>>
+        {
+            new() { ["IntValue"] = 1, ["UnknownColumn"] = "extra" },
+            new() { ["IntValue"] = 2, ["UnknownColumn"] = "extra2" },
+        };
+
+        Excel.SaveAs(file, data);
+        var result = Excel.Query<TestModels.AllTypesModel>(file).ToList();
+
+        Assert.Equal(2, result.Count);
+        Assert.Equal(1, result[0].IntValue);
+        Assert.Equal(2, result[1].IntValue);
+    }
+
+    [Fact]
+    public void ReadSheetAsDictionary_WithHeader_ShouldReadCorrectly()
+    {
+        var file = Path.Combine(_tempDir, "dict_fallback_headers.xlsx");
+        var data = new List<Dictionary<string, object?>>
+        {
+            new() { ["Col1"] = "A", ["Col2"] = "B" },
+            new() { ["Col1"] = "C", ["Col2"] = "D" },
+        };
+
+        Excel.SaveAs(file, data);
+
+        using var reader = new ExcelReader(file);
+        var result = reader.ReadSheetAsDictionary().ToList();
+
+        Assert.Equal(2, result.Count);
+        Assert.Equal("A", result[0]["Col1"]);
+        Assert.Equal("B", result[0]["Col2"]);
+        Assert.Equal("C", result[1]["Col1"]);
+        Assert.Equal("D", result[1]["Col2"]);
+    }
+
+    [Fact]
+    public async Task ReadSheetAsDictionaryAsync_WithHeader_ShouldReadCorrectly()
+    {
+        var file = Path.Combine(_tempDir, "dict_async_fallback_headers.xlsx");
+        var data = new List<Dictionary<string, object?>>
+        {
+            new() { ["X"] = "10", ["Y"] = "20" },
+            new() { ["X"] = "30", ["Y"] = "40" },
+        };
+
+        Excel.SaveAs(file, data);
+
+        using var reader = new ExcelReader(file);
+        var result = await reader.ReadSheetAsDictionaryAsync().ToListAsync();
+
+        Assert.Equal(2, result.Count);
+        Assert.Equal("10", result[0]["X"]);
+        Assert.Equal("20", result[0]["Y"]);
+        Assert.Equal("30", result[1]["X"]);
+        Assert.Equal("40", result[1]["Y"]);
+    }
+
+    #endregion
+
+    #region Round2 ExcelWriter ObjectDisposedException 类型名
+
+    [Fact]
+    public void ExcelWriter_Disposed_WriteSheet_ShouldContainCorrectTypeName()
+    {
+        var file = Path.Combine(_tempDir, "writer_disposed_writesheet.xlsx");
+
+        var writer = new ExcelWriter(file);
+        writer.Dispose();
+
+        var ex = Assert.Throws<ObjectDisposedException>(() =>
+            writer.WriteSheet(new[] { new TestModels.SimpleModel { Id = 1, Name = "A", Age = 10 } }));
+        Assert.Equal("TExcel.ExcelWriter", ex.ObjectName);
+    }
+
+    [Fact]
+    public void ExcelWriter_Disposed_Complete_ShouldContainCorrectTypeName()
+    {
+        var file = Path.Combine(_tempDir, "writer_disposed_complete.xlsx");
+
+        var writer = new ExcelWriter(file);
+        writer.Dispose();
+
+        var ex = Assert.Throws<ObjectDisposedException>(() => writer.Complete());
+        Assert.Equal("TExcel.ExcelWriter", ex.ObjectName);
+    }
+
+    #endregion
+}

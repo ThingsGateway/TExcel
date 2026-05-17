@@ -13,7 +13,7 @@ namespace TExcel;
 /// <summary>
 /// Excel 写入器接口，提供流式写入 Excel 文件的功能
 /// </summary>
-public interface IExcelWriter : IDisposable
+public interface IExcelWriter : IDisposable, IAsyncDisposable
 {
     /// <summary>
     /// 写入实体列表到指定的 Sheet

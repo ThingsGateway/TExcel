@@ -125,7 +125,7 @@ public sealed class ExcelWriter : IExcelWriter
     /// </remarks>
     public void WriteSheet<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T>(IEnumerable<T> data, string sheetName = "Sheet1", bool printHeader = true, CancellationToken cancellationToken = default) where T : class
     {
-        ObjectDisposedException.ThrowIf(_disposed, nameof(ExcelWriter));
+        ObjectDisposedException.ThrowIf(_disposed, typeof(ExcelWriter));
         ThrowIfCompleted();
 
         ArgumentNullException.ThrowIfNull(data);
@@ -160,7 +160,7 @@ public sealed class ExcelWriter : IExcelWriter
     /// <exception cref="InvalidOperationException">写入器已完成时抛出</exception>
     public async ValueTask WriteSheetAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T>(IEnumerable<T> data, string sheetName = "Sheet1", bool printHeader = true, CancellationToken cancellationToken = default) where T : class
     {
-        ObjectDisposedException.ThrowIf(_disposed, nameof(ExcelWriter));
+        ObjectDisposedException.ThrowIf(_disposed, typeof(ExcelWriter));
         ThrowIfCompleted();
 
         if (typeof(T) == typeof(IDictionary<string, object?>) || typeof(IDictionary<string, object?>).IsAssignableFrom(typeof(T)))
@@ -193,7 +193,7 @@ public sealed class ExcelWriter : IExcelWriter
     /// <exception cref="InvalidOperationException">写入器已完成时抛出</exception>
     public async ValueTask WriteSheetAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T>(IAsyncEnumerable<T> data, string sheetName = "Sheet1", bool printHeader = true, CancellationToken cancellationToken = default) where T : class
     {
-        ObjectDisposedException.ThrowIf(_disposed, nameof(ExcelWriter));
+        ObjectDisposedException.ThrowIf(_disposed, typeof(ExcelWriter));
         ThrowIfCompleted();
 
         var columns = GetColumns<T>();
@@ -220,7 +220,7 @@ public sealed class ExcelWriter : IExcelWriter
     /// </remarks>
     public void WriteSheet(IEnumerable<IDictionary<string, object?>> data, string sheetName = "Sheet1", bool printHeader = true, CancellationToken cancellationToken = default)
     {
-        ObjectDisposedException.ThrowIf(_disposed, nameof(ExcelWriter));
+        ObjectDisposedException.ThrowIf(_disposed, typeof(ExcelWriter));
         ThrowIfCompleted();
 
         var sheetIndex = _sheets.Count;
@@ -244,7 +244,7 @@ public sealed class ExcelWriter : IExcelWriter
     /// <exception cref="InvalidOperationException">写入器已完成时抛出</exception>
     public async ValueTask WriteSheetAsync(IEnumerable<IDictionary<string, object?>> data, string sheetName = "Sheet1", bool printHeader = true, CancellationToken cancellationToken = default)
     {
-        ObjectDisposedException.ThrowIf(_disposed, nameof(ExcelWriter));
+        ObjectDisposedException.ThrowIf(_disposed, typeof(ExcelWriter));
         ThrowIfCompleted();
 
         var sheetIndex = _sheets.Count;
@@ -268,7 +268,7 @@ public sealed class ExcelWriter : IExcelWriter
     /// <exception cref="InvalidOperationException">写入器已完成时抛出</exception>
     public async ValueTask WriteSheetAsync(IAsyncEnumerable<IDictionary<string, object?>> data, string sheetName = "Sheet1", bool printHeader = true, CancellationToken cancellationToken = default)
     {
-        ObjectDisposedException.ThrowIf(_disposed, nameof(ExcelWriter));
+        ObjectDisposedException.ThrowIf(_disposed, typeof(ExcelWriter));
         ThrowIfCompleted();
 
         var sheetIndex = _sheets.Count;
@@ -294,7 +294,7 @@ public sealed class ExcelWriter : IExcelWriter
     /// </remarks>
     public void WriteSheet(IDictionary<string, IEnumerable<object?>> columns, string sheetName = "Sheet1", bool printHeader = true, CancellationToken cancellationToken = default)
     {
-        ObjectDisposedException.ThrowIf(_disposed, nameof(ExcelWriter));
+        ObjectDisposedException.ThrowIf(_disposed, typeof(ExcelWriter));
         ThrowIfCompleted();
 
         var sheetIndex = _sheets.Count;
@@ -318,7 +318,7 @@ public sealed class ExcelWriter : IExcelWriter
     /// <exception cref="InvalidOperationException">写入器已完成时抛出</exception>
     public async ValueTask WriteSheetAsync(IDictionary<string, IEnumerable<object?>> columns, string sheetName = "Sheet1", bool printHeader = true, CancellationToken cancellationToken = default)
     {
-        ObjectDisposedException.ThrowIf(_disposed, nameof(ExcelWriter));
+        ObjectDisposedException.ThrowIf(_disposed, typeof(ExcelWriter));
         ThrowIfCompleted();
 
         var sheetIndex = _sheets.Count;
@@ -340,7 +340,7 @@ public sealed class ExcelWriter : IExcelWriter
     /// </remarks>
     public void Complete()
     {
-        ObjectDisposedException.ThrowIf(_disposed, nameof(ExcelWriter));
+        ObjectDisposedException.ThrowIf(_disposed, typeof(ExcelWriter));
         ThrowIfCompleted();
 
         WriteFinalFiles();
@@ -355,7 +355,7 @@ public sealed class ExcelWriter : IExcelWriter
     /// <exception cref="InvalidOperationException">写入器已完成时抛出</exception>
     public async ValueTask CompleteAsync()
     {
-        ObjectDisposedException.ThrowIf(_disposed, nameof(ExcelWriter));
+        ObjectDisposedException.ThrowIf(_disposed, typeof(ExcelWriter));
         ThrowIfCompleted();
 
         await WriteFinalFilesAsync().ConfigureAwait(false);
@@ -395,6 +395,15 @@ public sealed class ExcelWriter : IExcelWriter
     }
 
     /// <summary>
+    /// 异步释放资源
+    /// </summary>
+    public ValueTask DisposeAsync()
+    {
+        Dispose();
+        return ValueTask.CompletedTask;
+    }
+
+    /// <summary>
     /// 检查写入器是否已完成，如果已完成则抛出异常
     /// </summary>
     /// <exception cref="InvalidOperationException">写入器已完成时抛出</exception>
@@ -412,11 +421,11 @@ public sealed class ExcelWriter : IExcelWriter
     /// <remarks>
     /// 通过反射获取公共实例属性，支持 ExcelColumnAttribute 特性自定义列名、顺序和忽略设置。
     /// </remarks>
-    private static List<(string Name, PropertyInfo Property, int Order)> GetColumns<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T>()
+    private static List<(string Name, PropertyInfo Property, int Order, string? Format)> GetColumns<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T>()
     {
         var type = typeof(T);
         var properties = type.GetProperties(BindingFlags.Public | BindingFlags.Instance);
-        var columns = new List<(string Name, PropertyInfo Property, int Order)>(properties.Length);
+        var columns = new List<(string Name, PropertyInfo Property, int Order, string? Format)>(properties.Length);
 
         foreach (var prop in properties)
         {
@@ -429,7 +438,8 @@ public sealed class ExcelWriter : IExcelWriter
 
             var name = attr?.Name ?? prop.Name;
             var order = attr is not null && attr.Order >= 0 ? attr.Order : int.MaxValue;
-            columns.Add((name, prop, order));
+            var format = attr?.Format;
+            columns.Add((name, prop, order, format));
         }
 
         columns.Sort((a, b) => a.Order.CompareTo(b.Order));
@@ -445,7 +455,7 @@ public sealed class ExcelWriter : IExcelWriter
     /// <param name="sheetFileName">工作表文件名</param>
     /// <param name="printHeader">是否写入标题行</param>
     /// <param name="cancellationToken">取消令牌</param>
-    private void WriteSheetInternal<T>(IEnumerable<T> data, List<(string Name, PropertyInfo Property, int Order)> columns, string sheetFileName, bool printHeader, CancellationToken cancellationToken)
+    private void WriteSheetInternal<T>(IEnumerable<T> data, List<(string Name, PropertyInfo Property, int Order, string? Format)> columns, string sheetFileName, bool printHeader, CancellationToken cancellationToken)
     {
         var entry = _zipArchive!.CreateEntry("xl/worksheets/" + sheetFileName, CompressionLevel.Fastest);
         using var stream = entry.Open();
@@ -480,7 +490,7 @@ public sealed class ExcelWriter : IExcelWriter
             for (var col = 0; col < columnCount; col++)
             {
                 var value = columns[col].Property.GetValueFast(item);
-                AppendCellValue(sb, rowIndex, col, value);
+                AppendCellValue(sb, rowIndex, col, value, columns[col].Format);
             }
             AppendRowEnd(sb);
             rowIndex++;
@@ -506,7 +516,7 @@ public sealed class ExcelWriter : IExcelWriter
     /// <param name="sheetFileName">工作表文件名</param>
     /// <param name="printHeader">是否写入标题行</param>
     /// <param name="cancellationToken">取消令牌</param>
-    private async ValueTask WriteSheetInternalAsync<T>(IEnumerable<T> data, List<(string Name, PropertyInfo Property, int Order)> columns, string sheetFileName, bool printHeader, CancellationToken cancellationToken)
+    private async ValueTask WriteSheetInternalAsync<T>(IEnumerable<T> data, List<(string Name, PropertyInfo Property, int Order, string? Format)> columns, string sheetFileName, bool printHeader, CancellationToken cancellationToken)
     {
         var entry = _zipArchive!.CreateEntry("xl/worksheets/" + sheetFileName, CompressionLevel.Fastest);
         using var stream = entry.Open();
@@ -541,7 +551,7 @@ public sealed class ExcelWriter : IExcelWriter
             for (var col = 0; col < columnCount; col++)
             {
                 var value = columns[col].Property.GetValueFast(item);
-                AppendCellValue(sb, rowIndex, col, value);
+                AppendCellValue(sb, rowIndex, col, value, columns[col].Format);
             }
             AppendRowEnd(sb);
             rowIndex++;
@@ -567,7 +577,7 @@ public sealed class ExcelWriter : IExcelWriter
     /// <param name="sheetFileName">工作表文件名</param>
     /// <param name="printHeader">是否写入标题行</param>
     /// <param name="cancellationToken">取消令牌</param>
-    private async ValueTask WriteSheetInternalAsync<T>(IAsyncEnumerable<T> data, List<(string Name, PropertyInfo Property, int Order)> columns, string sheetFileName, bool printHeader, CancellationToken cancellationToken)
+    private async ValueTask WriteSheetInternalAsync<T>(IAsyncEnumerable<T> data, List<(string Name, PropertyInfo Property, int Order, string? Format)> columns, string sheetFileName, bool printHeader, CancellationToken cancellationToken)
     {
         var entry = _zipArchive!.CreateEntry("xl/worksheets/" + sheetFileName, CompressionLevel.Fastest);
         using var stream = entry.Open();
@@ -600,7 +610,7 @@ public sealed class ExcelWriter : IExcelWriter
             for (var col = 0; col < columnCount; col++)
             {
                 var value = columns[col].Property.GetValueFast(item);
-                AppendCellValue(sb, rowIndex, col, value);
+                AppendCellValue(sb, rowIndex, col, value, columns[col].Format);
             }
             AppendRowEnd(sb);
             rowIndex++;
@@ -1337,7 +1347,8 @@ public sealed class ExcelWriter : IExcelWriter
     /// <param name="rowIndex">行索引</param>
     /// <param name="columnIndex">列索引</param>
     /// <param name="value">单元格值</param>
-    private void AppendCellValue(StringBuilder sb, int rowIndex, int columnIndex, object? value)
+    /// <param name="format">格式字符串，用于控制 DateTime/DateTimeOffset/TimeSpan 的输出格式</param>
+    private void AppendCellValue(StringBuilder sb, int rowIndex, int columnIndex, object? value, string? format = null)
     {
         if (value == null || value == DBNull.Value)
         {
@@ -1393,8 +1404,7 @@ public sealed class ExcelWriter : IExcelWriter
         else if (type == typeof(decimal))
         {
             var decValue = (decimal)value;
-            var d = (double)decValue;
-            if (decValue == decimal.MaxValue || decValue == decimal.MinValue || double.IsNaN(d) || double.IsInfinity(d))
+            if (decValue == decimal.MaxValue || decValue == decimal.MinValue)
             {
                 var stringIndex = _sharedStrings.GetOrAdd(decValue.ToString(CultureInfo.InvariantCulture));
                 sb.Append(Internal.OpenXmlConstants.CellStartPrefix);
@@ -1405,7 +1415,7 @@ public sealed class ExcelWriter : IExcelWriter
             {
                 sb.Append(Internal.OpenXmlConstants.CellStartPrefix);
                 Internal.CellReferenceHelper.AppendCellReference(sb, rowIndex, columnIndex);
-                sb.Append(Internal.OpenXmlConstants.CellValueStart).Append(d.ToString("G17", CultureInfo.InvariantCulture)).Append(Internal.OpenXmlConstants.CellValueEnd);
+                sb.Append(Internal.OpenXmlConstants.CellValueStart).Append(decValue.ToString("G29", CultureInfo.InvariantCulture)).Append(Internal.OpenXmlConstants.CellValueEnd);
             }
         }
         else if (type == typeof(bool))
@@ -1425,15 +1435,26 @@ public sealed class ExcelWriter : IExcelWriter
         else if (type == typeof(DateTime))
         {
             var dt = (DateTime)value;
-            var oaDate = dt.ToOADate();
-            sb.Append(Internal.OpenXmlConstants.CellStartPrefix);
-            Internal.CellReferenceHelper.AppendCellReference(sb, rowIndex, columnIndex);
-            sb.Append(Internal.OpenXmlConstants.CellValueStart).Append(oaDate.ToString("G17", CultureInfo.InvariantCulture)).Append(Internal.OpenXmlConstants.CellValueEnd);
+            if (!string.IsNullOrEmpty(format))
+            {
+                var stringIndex = _sharedStrings.GetOrAdd(dt.ToString(format, CultureInfo.InvariantCulture));
+                sb.Append(Internal.OpenXmlConstants.CellStartPrefix);
+                Internal.CellReferenceHelper.AppendCellReference(sb, rowIndex, columnIndex);
+                sb.Append(Internal.OpenXmlConstants.CellSharedStringMiddle).Append(stringIndex).Append(Internal.OpenXmlConstants.CellValueEnd);
+            }
+            else
+            {
+                var oaDate = dt.ToOADate();
+                sb.Append(Internal.OpenXmlConstants.CellStartPrefix);
+                Internal.CellReferenceHelper.AppendCellReference(sb, rowIndex, columnIndex);
+                sb.Append(Internal.OpenXmlConstants.CellValueStart).Append(oaDate.ToString("G17", CultureInfo.InvariantCulture)).Append(Internal.OpenXmlConstants.CellValueEnd);
+            }
         }
         else if (type == typeof(DateTimeOffset))
         {
             var dto = (DateTimeOffset)value;
-            var stringIndex = _sharedStrings.GetOrAdd(dto.ToString("O"));
+            var formatted = !string.IsNullOrEmpty(format) ? dto.ToString(format, CultureInfo.InvariantCulture) : dto.ToString("O");
+            var stringIndex = _sharedStrings.GetOrAdd(formatted);
             sb.Append(Internal.OpenXmlConstants.CellStartPrefix);
             Internal.CellReferenceHelper.AppendCellReference(sb, rowIndex, columnIndex);
             sb.Append(Internal.OpenXmlConstants.CellSharedStringMiddle).Append(stringIndex).Append(Internal.OpenXmlConstants.CellValueEnd);
@@ -1441,7 +1462,8 @@ public sealed class ExcelWriter : IExcelWriter
         else if (type == typeof(TimeSpan))
         {
             var ts = (TimeSpan)value;
-            var stringIndex = _sharedStrings.GetOrAdd(ts.ToString());
+            var formatted = !string.IsNullOrEmpty(format) ? ts.ToString(format, CultureInfo.InvariantCulture) : ts.ToString();
+            var stringIndex = _sharedStrings.GetOrAdd(formatted);
             sb.Append(Internal.OpenXmlConstants.CellStartPrefix);
             Internal.CellReferenceHelper.AppendCellReference(sb, rowIndex, columnIndex);
             sb.Append(Internal.OpenXmlConstants.CellSharedStringMiddle).Append(stringIndex).Append(Internal.OpenXmlConstants.CellValueEnd);

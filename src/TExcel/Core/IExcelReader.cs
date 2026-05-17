@@ -13,7 +13,7 @@ namespace TExcel;
 /// <summary>
 /// Excel 读取器接口，提供流式读取 Excel 文件的功能
 /// </summary>
-public interface IExcelReader : IDisposable
+public interface IExcelReader : IDisposable, IAsyncDisposable
 {
     /// <summary>
     /// 获取 Excel 文件中的所有 Sheet 信息

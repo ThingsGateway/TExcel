@@ -26,11 +26,6 @@ internal static class OpenXmlConstants
     public const string RelsXml = "_rels/.rels";
 
     /// <summary>
-    /// 工作簿关系文件路径 xl/_rels/workbook.xml.rels
-    /// </summary>
-    public const string XlRelsXml = "xl/_rels/workbook.xml.rels";
-
-    /// <summary>
     /// 工作簿文件路径 xl/workbook.xml，包含工作簿定义和 Sheet 列表
     /// </summary>
     public const string WorkbookXml = "xl/workbook.xml";
@@ -49,26 +44,6 @@ internal static class OpenXmlConstants
     /// 共享字符串表文件路径 xl/sharedStrings.xml，存储所有唯一字符串以减少文件体积
     /// </summary>
     public const string SharedStringsXml = "xl/sharedStrings.xml";
-
-    /// <summary>
-    /// Sheet XML 文件路径前缀 xl/worksheets/sheet
-    /// </summary>
-    public const string SheetXmlPrefix = "xl/worksheets/sheet";
-
-    /// <summary>
-    /// Sheet XML 文件路径后缀 .xml
-    /// </summary>
-    public const string SheetXmlSuffix = ".xml";
-
-    /// <summary>
-    /// Sheet 关系文件路径前缀 xl/worksheets/_rels/sheet
-    /// </summary>
-    public const string SheetRelsPrefix = "xl/worksheets/_rels/sheet";
-
-    /// <summary>
-    /// Sheet 关系文件路径后缀 .xml.rels
-    /// </summary>
-    public const string SheetRelsSuffix = ".xml.rels";
 
     /// <summary>
     /// SpreadsheetML 命名空间 URI，用于 Excel 工作表和工作簿 XML 元素
@@ -326,32 +301,9 @@ internal static class OpenXmlConstants
     public const string SheetElementEnd = "\"/>";
 
     /// <summary>
-    /// [Content_Types].xml 文件的默认内容，定义 .rels 和 .xml 扩展名的映射以及工作簿和样式表的覆盖类型
-    /// </summary>
-    public static ReadOnlySpan<byte> ContentTypesXmlContent => """
-        <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-        <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
-        <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
-        <Default Extension="xml" ContentType="application/xml"/>
-        <Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>
-        <Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>
-        </Types>
-        """u8;
-
-    /// <summary>
-    /// 顶层 _rels/.rels 文件的默认内容，定义根关系指向工作簿主文档
-    /// </summary>
-    public static ReadOnlySpan<byte> RelsXmlContent => """
-        <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-        <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
-        <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>
-        </Relationships>
-        """u8;
-
-    /// <summary>
     /// xl/styles.xml 文件的默认内容，包含最小化的样式定义（默认字体 Calibri 11pt、无填充、无边框）
     /// </summary>
-    public static ReadOnlyMemory<byte> StylesXmlContent => """
+    public static ReadOnlyMemory<byte> StylesXmlContent { get; } = """
         <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
         <styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
         <fonts count="1"><font><sz val="11"/><name val="Calibri"/></font></fonts>

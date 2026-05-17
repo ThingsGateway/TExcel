@@ -36,7 +36,7 @@ public sealed class SheetInfo
     /// <summary>
     /// 获取或设置 Sheet 名称
     /// </summary>
-    public string Name { get; set; } = string.Empty;
+    public string Name { get; init; } = string.Empty;
 
     /// <summary>
     /// 获取或设置 Sheet 索引（从0开始）
