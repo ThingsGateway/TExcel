@@ -6,7 +6,7 @@ var outputDir = Path.Combine(Path.GetTempPath(), "TExcelDemo");
 Directory.CreateDirectory(outputDir);
 
 Console.WriteLine("========================================");
-Console.WriteLine($"  TExcel 流式导出导入 Demo - {RowCount:N0} 行数据");
+Console.WriteLine($"  TExcel Stream Export/Import Demo - {RowCount:N0} rows");
 Console.WriteLine("========================================\n");
 
 var entityFile = Path.Combine(outputDir, "entities.xlsx");
@@ -30,18 +30,18 @@ finally
 }
 
 Console.WriteLine("\n========================================");
-Console.WriteLine("  Demo 完成");
+Console.WriteLine("  Demo completed");
 Console.WriteLine("========================================");
 
 static async Task DemoEntityExportImportAsync(string filePath)
 {
-    Console.WriteLine("【实体导出导入测试】");
+    Console.WriteLine("[Entity Export/Import Test]");
     Console.WriteLine("----------------------------------------");
 
     var sw = Stopwatch.StartNew();
     var memBefore = GC.GetTotalMemory(true);
 
-    Console.WriteLine($"导出中... ({RowCount:N0} 行)");
+    Console.WriteLine($"Exporting... ({RowCount:N0} rows)");
     using (var fs = File.Create(filePath))
     {
         await Excel.SaveAsAsync(fs, GenerateEntities(), "数据", true).ConfigureAwait(false);
@@ -50,13 +50,13 @@ static async Task DemoEntityExportImportAsync(string filePath)
     var memAfterExport = GC.GetTotalMemory(false);
     sw.Stop();
     var fileSize = new FileInfo(filePath).Length;
-    Console.WriteLine($"导出完成: {sw.ElapsedMilliseconds}ms, 文件大小: {fileSize / 1024.0 / 1024.0:F2}MB");
-    Console.WriteLine($"导出内存增量: {(memAfterExport - memBefore) / 1024.0:F2}KB");
+    Console.WriteLine($"Export completed: {sw.ElapsedMilliseconds}ms, 文件大小: {fileSize / 1024.0 / 1024.0:F2}MB");
+    Console.WriteLine($"Export memory delta: {(memAfterExport - memBefore) / 1024.0:F2}KB");
 
     sw.Restart();
     var memBeforeImport = GC.GetTotalMemory(true);
 
-    Console.WriteLine("导入中...");
+    Console.WriteLine("Importing...");
     var count = 0;
     using (var fs = File.OpenRead(filePath))
     {
@@ -72,19 +72,19 @@ static async Task DemoEntityExportImportAsync(string filePath)
 
     var memAfterImport = GC.GetTotalMemory(false);
     sw.Stop();
-    Console.WriteLine($"导入完成: {sw.ElapsedMilliseconds}ms, 共 {count:N0} 行");
-    Console.WriteLine($"导入内存增量: {(memAfterImport - memBeforeImport) / 1024.0:F2}KB");
+    Console.WriteLine($"Import completed: {sw.ElapsedMilliseconds}ms, 共 {count:N0} 行");
+    Console.WriteLine($"Import memory delta: {(memAfterImport - memBeforeImport) / 1024.0:F2}KB");
 }
 
 static async Task DemoDictionaryExportImportAsync(string filePath)
 {
-    Console.WriteLine("【字典导出导入测试】");
+    Console.WriteLine("[Dictionary Export/Import Test]");
     Console.WriteLine("----------------------------------------");
 
     var sw = Stopwatch.StartNew();
     var memBefore = GC.GetTotalMemory(true);
 
-    Console.WriteLine($"导出中... ({RowCount:N0} 行)");
+    Console.WriteLine($"Exporting... ({RowCount:N0} rows)");
     using (var fs = File.Create(filePath))
     {
         await Excel.SaveAsAsync(fs, GenerateDictionaries(), "数据", true).ConfigureAwait(false);
@@ -93,13 +93,13 @@ static async Task DemoDictionaryExportImportAsync(string filePath)
     var memAfterExport = GC.GetTotalMemory(false);
     sw.Stop();
     var fileSize = new FileInfo(filePath).Length;
-    Console.WriteLine($"导出完成: {sw.ElapsedMilliseconds}ms, 文件大小: {fileSize / 1024.0 / 1024.0:F2}MB");
-    Console.WriteLine($"导出内存增量: {(memAfterExport - memBefore) / 1024.0:F2}KB");
+    Console.WriteLine($"Export completed: {sw.ElapsedMilliseconds}ms, 文件大小: {fileSize / 1024.0 / 1024.0:F2}MB");
+    Console.WriteLine($"Export memory delta: {(memAfterExport - memBefore) / 1024.0:F2}KB");
 
     sw.Restart();
     var memBeforeImport = GC.GetTotalMemory(true);
 
-    Console.WriteLine("导入中...");
+    Console.WriteLine("Importing...");
     var count = 0;
     using (var fs = File.OpenRead(filePath))
     {
@@ -115,19 +115,19 @@ static async Task DemoDictionaryExportImportAsync(string filePath)
 
     var memAfterImport = GC.GetTotalMemory(false);
     sw.Stop();
-    Console.WriteLine($"导入完成: {sw.ElapsedMilliseconds}ms, 共 {count:N0} 行");
-    Console.WriteLine($"导入内存增量: {(memAfterImport - memBeforeImport) / 1024.0:F2}KB");
+    Console.WriteLine($"Import completed: {sw.ElapsedMilliseconds}ms, 共 {count:N0} 行");
+    Console.WriteLine($"Import memory delta: {(memAfterImport - memBeforeImport) / 1024.0:F2}KB");
 }
 
 static async Task DemoMultiSheetExportAsync(string filePath)
 {
-    Console.WriteLine("【多Sheet导出测试】");
+    Console.WriteLine("[Multi-Sheet Export Test]");
     Console.WriteLine("----------------------------------------");
 
     var sw = Stopwatch.StartNew();
     var memBefore = GC.GetTotalMemory(true);
 
-    Console.WriteLine($"导出中... (每个Sheet {RowCount / 2:N0} 行)");
+    Console.WriteLine($"Exporting... (per Sheet {RowCount / 2:N0} 行)");
 
     using (var writer = new ExcelWriter(filePath))
     {
@@ -139,8 +139,8 @@ static async Task DemoMultiSheetExportAsync(string filePath)
     var memAfter = GC.GetTotalMemory(false);
     sw.Stop();
     var fileSize = new FileInfo(filePath).Length;
-    Console.WriteLine($"导出完成: {sw.ElapsedMilliseconds}ms, 文件大小: {fileSize / 1024.0 / 1024.0:F2}MB");
-    Console.WriteLine($"内存增量: {(memAfter - memBefore) / 1024.0:F2}KB");
+    Console.WriteLine($"Export completed: {sw.ElapsedMilliseconds}ms, 文件大小: {fileSize / 1024.0 / 1024.0:F2}MB");
+    Console.WriteLine($"Memory delta: {(memAfter - memBefore) / 1024.0:F2}KB");
 }
 
 static IEnumerable<TestEntity> GenerateEntities(int count = RowCount)

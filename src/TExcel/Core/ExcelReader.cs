@@ -202,7 +202,7 @@ public sealed class ExcelReader : IExcelReader
         _sheets = [];
 
         if (!_entries.TryGetValue(Internal.OpenXmlConstants.WorkbookXml, out var workbookEntry))
-            throw new InvalidDataException("无效的 Excel 文件：找不到 workbook.xml");
+            throw new InvalidDataException("Invalid Excel file: workbook.xml not found");
 
         using var workbookStream = workbookEntry.Open();
         using var reader = XmlReader.Create(workbookStream, new XmlReaderSettings { IgnoreWhitespace = true });
@@ -233,7 +233,7 @@ public sealed class ExcelReader : IExcelReader
 
         var sheet = _sheets!.FirstOrDefault(s => s.Name.Equals(sheetName, StringComparison.OrdinalIgnoreCase));
         if (sheet == null)
-            throw new ArgumentException($"找不到名为 '{sheetName}' 的 Sheet", nameof(sheetName));
+            throw new ArgumentException($"Sheet named '{sheetName}' not found", nameof(sheetName));
 
         return sheet;
     }
@@ -253,11 +253,11 @@ public sealed class ExcelReader : IExcelReader
             if (_entries!.TryGetValue(sheetFileName, out var entry))
                 return entry;
 
-            throw new InvalidDataException($"找不到 Sheet '{sheet.Name}' 的数据文件");
+            throw new InvalidDataException($"Data file for Sheet '{sheet.Name}' not found");
         }
 
         if (!_entries!.TryGetValue(Internal.OpenXmlConstants.WorkbookXmlRels, out var relsEntry))
-            throw new InvalidDataException("无效的 Excel 文件：找不到 workbook.xml.rels");
+            throw new InvalidDataException("Invalid Excel file: workbook.xml.rels not found");
 
         string? target = null;
         using (var relsStream = relsEntry.Open())
@@ -278,7 +278,7 @@ public sealed class ExcelReader : IExcelReader
         }
 
         if (string.IsNullOrEmpty(target))
-            throw new InvalidDataException($"找不到 Sheet '{sheet.Name}' 的关系定义");
+            throw new InvalidDataException($"Relationship definition for Sheet '{sheet.Name}' not found");
 
         if (target.StartsWith("worksheets/", StringComparison.OrdinalIgnoreCase))
             target = "xl/" + target;
@@ -288,7 +288,7 @@ public sealed class ExcelReader : IExcelReader
         if (_entries.TryGetValue(target, out var sheetEntry))
             return sheetEntry;
 
-        throw new InvalidDataException($"找不到 Sheet '{sheet.Name}' 的数据文件: {target}");
+        throw new InvalidDataException($"Data file for Sheet '{sheet.Name}' not found: {target}");
     }
 
     /// <summary>

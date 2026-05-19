@@ -410,7 +410,7 @@ public sealed class ExcelWriter : IExcelWriter
     private void ThrowIfCompleted()
     {
         if (_completed)
-            throw new InvalidOperationException("写入器已完成，无法继续写入");
+            throw new InvalidOperationException("Writer has been finalized, cannot continue writing");
     }
 
     /// <summary>

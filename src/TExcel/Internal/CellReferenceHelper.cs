@@ -75,7 +75,7 @@ internal static class CellReferenceHelper
     private static string CalculateColumnName(int columnIndex)
     {
         if (columnIndex < 0)
-            throw new ArgumentOutOfRangeException(nameof(columnIndex), "列索引不能为负数");
+            throw new ArgumentOutOfRangeException(nameof(columnIndex), "Column index cannot be negative");
 
         Span<char> buffer = stackalloc char[3];
         var length = FormatColumnName(columnIndex, buffer);
@@ -93,10 +93,10 @@ internal static class CellReferenceHelper
     public static int FormatColumnName(int columnIndex, Span<char> destination)
     {
         if (columnIndex < 0)
-            throw new ArgumentOutOfRangeException(nameof(columnIndex), "列索引不能为负数");
+            throw new ArgumentOutOfRangeException(nameof(columnIndex), "Column index cannot be negative");
 
         if (destination.Length < 3)
-            throw new ArgumentOutOfRangeException(nameof(destination), "缓冲区至少需要3个字符");
+            throw new ArgumentOutOfRangeException(nameof(destination), "Buffer requires at least 3 characters");
 
         var index = 2;
         columnIndex++;
@@ -131,20 +131,20 @@ internal static class CellReferenceHelper
     public static int FormatCellReference(int rowIndex, int columnIndex, Span<char> destination)
     {
         if (rowIndex < 0)
-            throw new ArgumentOutOfRangeException(nameof(rowIndex), "行索引不能为负数");
+            throw new ArgumentOutOfRangeException(nameof(rowIndex), "Row index cannot be negative");
 
         if (columnIndex < 0)
-            throw new ArgumentOutOfRangeException(nameof(columnIndex), "列索引不能为负数");
+            throw new ArgumentOutOfRangeException(nameof(columnIndex), "Column index cannot be negative");
 
         if (destination.Length < 10)
-            throw new ArgumentOutOfRangeException(nameof(destination), "缓冲区至少需要10个字符");
+            throw new ArgumentOutOfRangeException(nameof(destination), "Buffer requires at least 10 characters");
 
         var columnNameLength = FormatColumnName(columnIndex, destination);
         var rowNumber = rowIndex + 1;
 
         if (!rowNumber.TryFormat(destination.Slice(columnNameLength), out var rowLength))
         {
-            throw new ArgumentOutOfRangeException(nameof(rowIndex), "行号格式化失败");
+            throw new ArgumentOutOfRangeException(nameof(rowIndex), "Row number formatting failed");
         }
 
         return columnNameLength + rowLength;
@@ -191,7 +191,7 @@ internal static class CellReferenceHelper
             }
             else
             {
-                throw new ArgumentException($"无效的列名: {columnName}", nameof(columnName));
+                throw new ArgumentException($"Invalid column name: {columnName}", nameof(columnName));
             }
         }
 
@@ -234,10 +234,10 @@ internal static class CellReferenceHelper
         }
 
         if (i == 0 || i >= cellReference.Length)
-            throw new ArgumentException($"无效的单元格引用: {cellReference}", nameof(cellReference));
+            throw new ArgumentException($"Invalid cell reference: {cellReference}", nameof(cellReference));
 
         if (!int.TryParse(cellReference.AsSpan(i), out var rowIndex))
-            throw new ArgumentException($"无效的单元格引用: {cellReference}", nameof(cellReference));
+            throw new ArgumentException($"Invalid cell reference: {cellReference}", nameof(cellReference));
 
         return (rowIndex - 1, columnIndex - 1);
     }
@@ -279,10 +279,10 @@ internal static class CellReferenceHelper
         }
 
         if (i == 0 || i >= cellReference.Length)
-            throw new ArgumentException($"无效的单元格引用: {cellReference}", nameof(cellReference));
+            throw new ArgumentException($"Invalid cell reference: {cellReference}", nameof(cellReference));
 
         if (!int.TryParse(cellReference.AsSpan(i), out rowIndex))
-            throw new ArgumentException($"无效的单元格引用: {cellReference}", nameof(cellReference));
+            throw new ArgumentException($"Invalid cell reference: {cellReference}", nameof(cellReference));
 
         rowIndex--;
         columnIndex--;
