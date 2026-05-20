@@ -1435,6 +1435,8 @@ public sealed class ExcelWriter : IExcelWriter
         else if (type == typeof(DateTime))
         {
             var dt = (DateTime)value;
+            if (dt.Kind == DateTimeKind.Utc)
+                dt = dt.ToLocalTime();
             if (!string.IsNullOrEmpty(format))
             {
                 var stringIndex = _sharedStrings.GetOrAdd(dt.ToString(format, CultureInfo.InvariantCulture));
@@ -1447,7 +1449,7 @@ public sealed class ExcelWriter : IExcelWriter
                 var oaDate = dt.ToOADate();
                 sb.Append(Internal.OpenXmlConstants.CellStartPrefix);
                 Internal.CellReferenceHelper.AppendCellReference(sb, rowIndex, columnIndex);
-                sb.Append(Internal.OpenXmlConstants.CellValueStart).Append(oaDate.ToString("G17", CultureInfo.InvariantCulture)).Append(Internal.OpenXmlConstants.CellValueEnd);
+                sb.Append(Internal.OpenXmlConstants.CellDateTimeMiddle).Append(oaDate.ToString("G17", CultureInfo.InvariantCulture)).Append(Internal.OpenXmlConstants.CellValueEnd);
             }
         }
         else if (type == typeof(DateTimeOffset))

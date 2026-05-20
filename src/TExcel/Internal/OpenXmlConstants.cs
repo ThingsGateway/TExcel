@@ -302,15 +302,28 @@ internal static class OpenXmlConstants
 
     /// <summary>
     /// xl/styles.xml 文件的默认内容，包含最小化的样式定义（默认字体 Calibri 11pt、无填充、无边框）
+    /// 样式索引 0：默认样式
+    /// 样式索引 1：日期时间样式（自定义格式 yyyy-MM-dd HH:mm:ss.000）
     /// </summary>
     public static ReadOnlyMemory<byte> StylesXmlContent { get; } = """
         <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
         <styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+        <numFmts count="1"><numFmt numFmtId="164" formatCode="yyyy-MM-dd HH:mm:ss.000"/></numFmts>
         <fonts count="1"><font><sz val="11"/><name val="Calibri"/></font></fonts>
         <fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills>
         <borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>
         <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
-        <cellXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/></cellXfs>
+        <cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0"/></cellXfs>
         </styleSheet>
         """u8.ToArray();
+
+    /// <summary>
+    /// 日期时间样式的索引（对应 cellXfs 中的第二个样式）
+    /// </summary>
+    public const int DateTimeStyleIndex = 1;
+
+    /// <summary>
+    /// 日期时间单元格中间部分（包含样式索引）
+    /// </summary>
+    public const string CellDateTimeMiddle = "\" s=\"1\"><v>";
 }
