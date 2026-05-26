@@ -179,15 +179,15 @@ internal static class CellReferenceHelper
             throw new ArgumentNullException(nameof(columnName));
 
         var result = 0;
-        foreach (var c in columnName)
+        foreach (var ch in columnName)
         {
-            if (c is >= 'A' and <= 'Z')
+            if (ch is >= 'A' and <= 'Z')
             {
-                result = result * 26 + (c - 'A' + 1);
+                result = result * 26 + (ch - 'A' + 1);
             }
-            else if (c is >= 'a' and <= 'z')
+            else if (ch is >= 'a' and <= 'z')
             {
-                result = result * 26 + (c - 'a' + 1);
+                result = result * 26 + (ch - 'a' + 1);
             }
             else
             {
@@ -212,20 +212,20 @@ internal static class CellReferenceHelper
             throw new ArgumentNullException(nameof(cellReference));
 
         var columnIndex = 0;
-        var i = 0;
+        var position = 0;
 
-        while (i < cellReference.Length)
+        while (position < cellReference.Length)
         {
-            var c = cellReference[i];
-            if (c is >= 'A' and <= 'Z')
+            var ch = cellReference[position];
+            if (ch is >= 'A' and <= 'Z')
             {
-                columnIndex = columnIndex * 26 + (c - 'A' + 1);
-                i++;
+                columnIndex = columnIndex * 26 + (ch - 'A' + 1);
+                position++;
             }
-            else if (c is >= 'a' and <= 'z')
+            else if (ch is >= 'a' and <= 'z')
             {
-                columnIndex = columnIndex * 26 + (c - 'a' + 1);
-                i++;
+                columnIndex = columnIndex * 26 + (ch - 'a' + 1);
+                position++;
             }
             else
             {
@@ -233,10 +233,10 @@ internal static class CellReferenceHelper
             }
         }
 
-        if (i == 0 || i >= cellReference.Length)
+        if (position == 0 || position >= cellReference.Length)
             throw new ArgumentException($"Invalid cell reference: {cellReference}", nameof(cellReference));
 
-        if (!int.TryParse(cellReference.AsSpan(i), out var rowIndex))
+        if (!int.TryParse(cellReference.AsSpan(position), out var rowIndex))
             throw new ArgumentException($"Invalid cell reference: {cellReference}", nameof(cellReference));
 
         return (rowIndex - 1, columnIndex - 1);
@@ -257,20 +257,20 @@ internal static class CellReferenceHelper
             throw new ArgumentNullException(nameof(cellReference));
 
         columnIndex = 0;
-        var i = 0;
+        var position = 0;
 
-        while (i < cellReference.Length)
+        while (position < cellReference.Length)
         {
-            var c = cellReference[i];
-            if (c is >= 'A' and <= 'Z')
+            var ch = cellReference[position];
+            if (ch is >= 'A' and <= 'Z')
             {
-                columnIndex = columnIndex * 26 + (c - 'A' + 1);
-                i++;
+                columnIndex = columnIndex * 26 + (ch - 'A' + 1);
+                position++;
             }
-            else if (c is >= 'a' and <= 'z')
+            else if (ch is >= 'a' and <= 'z')
             {
-                columnIndex = columnIndex * 26 + (c - 'a' + 1);
-                i++;
+                columnIndex = columnIndex * 26 + (ch - 'a' + 1);
+                position++;
             }
             else
             {
@@ -278,10 +278,10 @@ internal static class CellReferenceHelper
             }
         }
 
-        if (i == 0 || i >= cellReference.Length)
+        if (position == 0 || position >= cellReference.Length)
             throw new ArgumentException($"Invalid cell reference: {cellReference}", nameof(cellReference));
 
-        if (!int.TryParse(cellReference.AsSpan(i), out rowIndex))
+        if (!int.TryParse(cellReference.AsSpan(position), out rowIndex))
             throw new ArgumentException($"Invalid cell reference: {cellReference}", nameof(cellReference));
 
         rowIndex--;
@@ -305,20 +305,20 @@ internal static class CellReferenceHelper
         if (cellReference.IsEmpty)
             return false;
 
-        var i = 0;
+        var position = 0;
 
-        while (i < cellReference.Length)
+        while (position < cellReference.Length)
         {
-            var c = cellReference[i];
-            if (c is >= 'A' and <= 'Z')
+            var ch = cellReference[position];
+            if (ch is >= 'A' and <= 'Z')
             {
-                columnIndex = columnIndex * 26 + (c - 'A' + 1);
-                i++;
+                columnIndex = columnIndex * 26 + (ch - 'A' + 1);
+                position++;
             }
-            else if (c is >= 'a' and <= 'z')
+            else if (ch is >= 'a' and <= 'z')
             {
-                columnIndex = columnIndex * 26 + (c - 'a' + 1);
-                i++;
+                columnIndex = columnIndex * 26 + (ch - 'a' + 1);
+                position++;
             }
             else
             {
@@ -326,10 +326,10 @@ internal static class CellReferenceHelper
             }
         }
 
-        if (i == 0 || i >= cellReference.Length)
+        if (position == 0 || position >= cellReference.Length)
             return false;
 
-        if (!int.TryParse(cellReference.Slice(i), out rowIndex))
+        if (!int.TryParse(cellReference.Slice(position), out rowIndex))
             return false;
 
         rowIndex--;
@@ -352,20 +352,20 @@ internal static class CellReferenceHelper
         if (cellReference.IsEmpty)
             return false;
 
-        var i = 0;
+        var position = 0;
 
-        while (i < cellReference.Length)
+        while (position < cellReference.Length)
         {
-            var c = cellReference[i];
-            if (c is >= 'A' and <= 'Z')
+            var ch = cellReference[position];
+            if (ch is >= 'A' and <= 'Z')
             {
-                columnIndex = columnIndex * 26 + (c - 'A' + 1);
-                i++;
+                columnIndex = columnIndex * 26 + (ch - 'A' + 1);
+                position++;
             }
-            else if (c is >= 'a' and <= 'z')
+            else if (ch is >= 'a' and <= 'z')
             {
-                columnIndex = columnIndex * 26 + (c - 'a' + 1);
-                i++;
+                columnIndex = columnIndex * 26 + (ch - 'a' + 1);
+                position++;
             }
             else
             {
@@ -373,7 +373,7 @@ internal static class CellReferenceHelper
             }
         }
 
-        if (i == 0)
+        if (position == 0)
             return false;
 
         columnIndex--;

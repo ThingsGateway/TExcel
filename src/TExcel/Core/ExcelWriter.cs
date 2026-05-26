@@ -442,7 +442,7 @@ public sealed class ExcelWriter : IExcelWriter
             columns.Add((name, prop, order, format));
         }
 
-        columns.Sort((a, b) => a.Order.CompareTo(b.Order));
+        columns.Sort((left, right) => left.Order.CompareTo(right.Order));
         return columns;
     }
 
@@ -461,23 +461,23 @@ public sealed class ExcelWriter : IExcelWriter
         using var stream = entry.Open();
         using var writer = new StreamWriter(stream, Encoding.UTF8, BufferSize, true);
 
-        var sb = new StringBuilder(BufferSize);
-        sb.Append(Internal.OpenXmlConstants.XmlDeclaration);
-        sb.Append(Internal.OpenXmlConstants.WorksheetStart);
+        var stringBuilder = new StringBuilder(BufferSize);
+        stringBuilder.Append(Internal.OpenXmlConstants.XmlDeclaration);
+        stringBuilder.Append(Internal.OpenXmlConstants.WorksheetStart);
 
         var rowIndex = 0;
         var columnCount = columns.Count;
 
         if (printHeader)
         {
-            AppendRowStart(sb, rowIndex);
+            AppendRowStart(stringBuilder, rowIndex);
             for (var col = 0; col < columnCount; col++)
             {
                 var columnName = columns[col].Name;
                 var stringIndex = _sharedStrings.GetOrAdd(columnName);
-                AppendSharedStringCell(sb, rowIndex, col, stringIndex);
+                AppendSharedStringCell(stringBuilder, rowIndex, col, stringIndex);
             }
-            AppendRowEnd(sb);
+            AppendRowEnd(stringBuilder);
             rowIndex++;
         }
 
@@ -486,25 +486,25 @@ public sealed class ExcelWriter : IExcelWriter
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            AppendRowStart(sb, rowIndex);
+            AppendRowStart(stringBuilder, rowIndex);
             for (var col = 0; col < columnCount; col++)
             {
                 var value = columns[col].Property.GetValueFast(item);
-                AppendCellValue(sb, rowIndex, col, value, columns[col].Format);
+                AppendCellValue(stringBuilder, rowIndex, col, value, columns[col].Format);
             }
-            AppendRowEnd(sb);
+            AppendRowEnd(stringBuilder);
             rowIndex++;
 
             if (++batchCount >= RowBatchSize)
             {
-                writer.Write(sb);
-                sb.Clear();
+                writer.Write(stringBuilder);
+                stringBuilder.Clear();
                 batchCount = 0;
             }
         }
 
-        sb.Append(Internal.OpenXmlConstants.WorksheetEnd);
-        writer.Write(sb);
+        stringBuilder.Append(Internal.OpenXmlConstants.WorksheetEnd);
+        writer.Write(stringBuilder);
     }
 
     /// <summary>
@@ -522,23 +522,23 @@ public sealed class ExcelWriter : IExcelWriter
         using var stream = entry.Open();
         using var writer = new StreamWriter(stream, Encoding.UTF8, BufferSize, true);
 
-        var sb = new StringBuilder(BufferSize);
-        sb.Append(Internal.OpenXmlConstants.XmlDeclaration);
-        sb.Append(Internal.OpenXmlConstants.WorksheetStart);
+        var stringBuilder = new StringBuilder(BufferSize);
+        stringBuilder.Append(Internal.OpenXmlConstants.XmlDeclaration);
+        stringBuilder.Append(Internal.OpenXmlConstants.WorksheetStart);
 
         var rowIndex = 0;
         var columnCount = columns.Count;
 
         if (printHeader)
         {
-            AppendRowStart(sb, rowIndex);
+            AppendRowStart(stringBuilder, rowIndex);
             for (var col = 0; col < columnCount; col++)
             {
                 var columnName = columns[col].Name;
                 var stringIndex = _sharedStrings.GetOrAdd(columnName);
-                AppendSharedStringCell(sb, rowIndex, col, stringIndex);
+                AppendSharedStringCell(stringBuilder, rowIndex, col, stringIndex);
             }
-            AppendRowEnd(sb);
+            AppendRowEnd(stringBuilder);
             rowIndex++;
         }
 
@@ -547,25 +547,25 @@ public sealed class ExcelWriter : IExcelWriter
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            AppendRowStart(sb, rowIndex);
+            AppendRowStart(stringBuilder, rowIndex);
             for (var col = 0; col < columnCount; col++)
             {
                 var value = columns[col].Property.GetValueFast(item);
-                AppendCellValue(sb, rowIndex, col, value, columns[col].Format);
+                AppendCellValue(stringBuilder, rowIndex, col, value, columns[col].Format);
             }
-            AppendRowEnd(sb);
+            AppendRowEnd(stringBuilder);
             rowIndex++;
 
             if (++batchCount >= RowBatchSize)
             {
-                await writer.WriteAsync(sb, cancellationToken).ConfigureAwait(false);
-                sb.Clear();
+                await writer.WriteAsync(stringBuilder, cancellationToken).ConfigureAwait(false);
+                stringBuilder.Clear();
                 batchCount = 0;
             }
         }
 
-        sb.Append(Internal.OpenXmlConstants.WorksheetEnd);
-        await writer.WriteAsync(sb, cancellationToken).ConfigureAwait(false);
+        stringBuilder.Append(Internal.OpenXmlConstants.WorksheetEnd);
+        await writer.WriteAsync(stringBuilder, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -583,48 +583,48 @@ public sealed class ExcelWriter : IExcelWriter
         using var stream = entry.Open();
         using var writer = new StreamWriter(stream, Encoding.UTF8, BufferSize, true);
 
-        var sb = new StringBuilder(BufferSize);
-        sb.Append(Internal.OpenXmlConstants.XmlDeclaration);
-        sb.Append(Internal.OpenXmlConstants.WorksheetStart);
+        var stringBuilder = new StringBuilder(BufferSize);
+        stringBuilder.Append(Internal.OpenXmlConstants.XmlDeclaration);
+        stringBuilder.Append(Internal.OpenXmlConstants.WorksheetStart);
 
         var rowIndex = 0;
         var columnCount = columns.Count;
 
         if (printHeader)
         {
-            AppendRowStart(sb, rowIndex);
+            AppendRowStart(stringBuilder, rowIndex);
             for (var col = 0; col < columnCount; col++)
             {
                 var columnName = columns[col].Name;
                 var stringIndex = _sharedStrings.GetOrAdd(columnName);
-                AppendSharedStringCell(sb, rowIndex, col, stringIndex);
+                AppendSharedStringCell(stringBuilder, rowIndex, col, stringIndex);
             }
-            AppendRowEnd(sb);
+            AppendRowEnd(stringBuilder);
             rowIndex++;
         }
 
         var batchCount = 0;
         await foreach (var item in data.WithCancellation(cancellationToken).ConfigureAwait(false))
         {
-            AppendRowStart(sb, rowIndex);
+            AppendRowStart(stringBuilder, rowIndex);
             for (var col = 0; col < columnCount; col++)
             {
                 var value = columns[col].Property.GetValueFast(item);
-                AppendCellValue(sb, rowIndex, col, value, columns[col].Format);
+                AppendCellValue(stringBuilder, rowIndex, col, value, columns[col].Format);
             }
-            AppendRowEnd(sb);
+            AppendRowEnd(stringBuilder);
             rowIndex++;
 
             if (++batchCount >= RowBatchSize)
             {
-                await writer.WriteAsync(sb, cancellationToken).ConfigureAwait(false);
-                sb.Clear();
+                await writer.WriteAsync(stringBuilder, cancellationToken).ConfigureAwait(false);
+                stringBuilder.Clear();
                 batchCount = 0;
             }
         }
 
-        sb.Append(Internal.OpenXmlConstants.WorksheetEnd);
-        await writer.WriteAsync(sb, cancellationToken).ConfigureAwait(false);
+        stringBuilder.Append(Internal.OpenXmlConstants.WorksheetEnd);
+        await writer.WriteAsync(stringBuilder, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -640,9 +640,9 @@ public sealed class ExcelWriter : IExcelWriter
         using var stream = entry.Open();
         using var writer = new StreamWriter(stream, Encoding.UTF8, BufferSize, true);
 
-        var sb = new StringBuilder(BufferSize);
-        sb.Append(Internal.OpenXmlConstants.XmlDeclaration);
-        sb.Append(Internal.OpenXmlConstants.WorksheetStart);
+        var stringBuilder = new StringBuilder(BufferSize);
+        stringBuilder.Append(Internal.OpenXmlConstants.XmlDeclaration);
+        stringBuilder.Append(Internal.OpenXmlConstants.WorksheetStart);
 
         var rowIndex = 0;
         string[]? columnNames = null;
@@ -659,36 +659,36 @@ public sealed class ExcelWriter : IExcelWriter
 
                 if (printHeader)
                 {
-                    AppendRowStart(sb, rowIndex);
+                    AppendRowStart(stringBuilder, rowIndex);
                     for (var col = 0; col < columnCount; col++)
                     {
                         var stringIndex = _sharedStrings.GetOrAdd(columnNames[col]);
-                        AppendSharedStringCell(sb, rowIndex, col, stringIndex);
+                        AppendSharedStringCell(stringBuilder, rowIndex, col, stringIndex);
                     }
-                    AppendRowEnd(sb);
+                    AppendRowEnd(stringBuilder);
                     rowIndex++;
                 }
             }
 
-            AppendRowStart(sb, rowIndex);
+            AppendRowStart(stringBuilder, rowIndex);
             for (var col = 0; col < columnNames.Length; col++)
             {
-                var value = row.TryGetValue(columnNames[col], out var v) ? v : null;
-                AppendCellValue(sb, rowIndex, col, value);
+                var value = row.TryGetValue(columnNames[col], out var cellValue) ? cellValue : null;
+                AppendCellValue(stringBuilder, rowIndex, col, value);
             }
-            AppendRowEnd(sb);
+            AppendRowEnd(stringBuilder);
             rowIndex++;
 
             if (++batchCount >= RowBatchSize)
             {
-                writer.Write(sb);
-                sb.Clear();
+                writer.Write(stringBuilder);
+                stringBuilder.Clear();
                 batchCount = 0;
             }
         }
 
-        sb.Append(Internal.OpenXmlConstants.WorksheetEnd);
-        writer.Write(sb);
+        stringBuilder.Append(Internal.OpenXmlConstants.WorksheetEnd);
+        writer.Write(stringBuilder);
     }
 
     /// <summary>
@@ -704,9 +704,9 @@ public sealed class ExcelWriter : IExcelWriter
         using var stream = entry.Open();
         using var writer = new StreamWriter(stream, Encoding.UTF8, BufferSize, true);
 
-        var sb = new StringBuilder(BufferSize);
-        sb.Append(Internal.OpenXmlConstants.XmlDeclaration);
-        sb.Append(Internal.OpenXmlConstants.WorksheetStart);
+        var stringBuilder = new StringBuilder(BufferSize);
+        stringBuilder.Append(Internal.OpenXmlConstants.XmlDeclaration);
+        stringBuilder.Append(Internal.OpenXmlConstants.WorksheetStart);
 
         var rowIndex = 0;
         string[]? columnNames = null;
@@ -723,36 +723,36 @@ public sealed class ExcelWriter : IExcelWriter
 
                 if (printHeader)
                 {
-                    AppendRowStart(sb, rowIndex);
+                    AppendRowStart(stringBuilder, rowIndex);
                     for (var col = 0; col < columnCount; col++)
                     {
                         var stringIndex = _sharedStrings.GetOrAdd(columnNames[col]);
-                        AppendSharedStringCell(sb, rowIndex, col, stringIndex);
+                        AppendSharedStringCell(stringBuilder, rowIndex, col, stringIndex);
                     }
-                    AppendRowEnd(sb);
+                    AppendRowEnd(stringBuilder);
                     rowIndex++;
                 }
             }
 
-            AppendRowStart(sb, rowIndex);
+            AppendRowStart(stringBuilder, rowIndex);
             for (var col = 0; col < columnNames.Length; col++)
             {
-                var value = row.TryGetValue(columnNames[col], out var v) ? v : null;
-                AppendCellValue(sb, rowIndex, col, value);
+                var value = row.TryGetValue(columnNames[col], out var cellValue) ? cellValue : null;
+                AppendCellValue(stringBuilder, rowIndex, col, value);
             }
-            AppendRowEnd(sb);
+            AppendRowEnd(stringBuilder);
             rowIndex++;
 
             if (++batchCount >= RowBatchSize)
             {
-                await writer.WriteAsync(sb, cancellationToken).ConfigureAwait(false);
-                sb.Clear();
+                await writer.WriteAsync(stringBuilder, cancellationToken).ConfigureAwait(false);
+                stringBuilder.Clear();
                 batchCount = 0;
             }
         }
 
-        sb.Append(Internal.OpenXmlConstants.WorksheetEnd);
-        await writer.WriteAsync(sb, cancellationToken).ConfigureAwait(false);
+        stringBuilder.Append(Internal.OpenXmlConstants.WorksheetEnd);
+        await writer.WriteAsync(stringBuilder, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -768,9 +768,9 @@ public sealed class ExcelWriter : IExcelWriter
         using var stream = entry.Open();
         using var writer = new StreamWriter(stream, Encoding.UTF8, BufferSize, true);
 
-        var sb = new StringBuilder(BufferSize);
-        sb.Append(Internal.OpenXmlConstants.XmlDeclaration);
-        sb.Append(Internal.OpenXmlConstants.WorksheetStart);
+        var stringBuilder = new StringBuilder(BufferSize);
+        stringBuilder.Append(Internal.OpenXmlConstants.XmlDeclaration);
+        stringBuilder.Append(Internal.OpenXmlConstants.WorksheetStart);
 
         var rowIndex = 0;
         string[]? columnNames = null;
@@ -785,36 +785,36 @@ public sealed class ExcelWriter : IExcelWriter
 
                 if (printHeader)
                 {
-                    AppendRowStart(sb, rowIndex);
+                    AppendRowStart(stringBuilder, rowIndex);
                     for (var col = 0; col < columnCount; col++)
                     {
                         var stringIndex = _sharedStrings.GetOrAdd(columnNames[col]);
-                        AppendSharedStringCell(sb, rowIndex, col, stringIndex);
+                        AppendSharedStringCell(stringBuilder, rowIndex, col, stringIndex);
                     }
-                    AppendRowEnd(sb);
+                    AppendRowEnd(stringBuilder);
                     rowIndex++;
                 }
             }
 
-            AppendRowStart(sb, rowIndex);
+            AppendRowStart(stringBuilder, rowIndex);
             for (var col = 0; col < columnNames.Length; col++)
             {
-                var value = row.TryGetValue(columnNames[col], out var v) ? v : null;
-                AppendCellValue(sb, rowIndex, col, value);
+                var value = row.TryGetValue(columnNames[col], out var cellValue) ? cellValue : null;
+                AppendCellValue(stringBuilder, rowIndex, col, value);
             }
-            AppendRowEnd(sb);
+            AppendRowEnd(stringBuilder);
             rowIndex++;
 
             if (++batchCount >= RowBatchSize)
             {
-                await writer.WriteAsync(sb, cancellationToken).ConfigureAwait(false);
-                sb.Clear();
+                await writer.WriteAsync(stringBuilder, cancellationToken).ConfigureAwait(false);
+                stringBuilder.Clear();
                 batchCount = 0;
             }
         }
 
-        sb.Append(Internal.OpenXmlConstants.WorksheetEnd);
-        await writer.WriteAsync(sb, cancellationToken).ConfigureAwait(false);
+        stringBuilder.Append(Internal.OpenXmlConstants.WorksheetEnd);
+        await writer.WriteAsync(stringBuilder, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -830,9 +830,9 @@ public sealed class ExcelWriter : IExcelWriter
         using var stream = entry.Open();
         using var writer = new StreamWriter(stream, Encoding.UTF8, BufferSize, true);
 
-        var sb = new StringBuilder(BufferSize);
-        sb.Append(Internal.OpenXmlConstants.XmlDeclaration);
-        sb.Append(Internal.OpenXmlConstants.WorksheetStart);
+        var stringBuilder = new StringBuilder(BufferSize);
+        stringBuilder.Append(Internal.OpenXmlConstants.XmlDeclaration);
+        stringBuilder.Append(Internal.OpenXmlConstants.WorksheetStart);
 
         var columnNames = columns.Keys.ToArray();
         var columnCount = columnNames.Length;
@@ -851,13 +851,13 @@ public sealed class ExcelWriter : IExcelWriter
 
         if (printHeader)
         {
-            AppendRowStart(sb, rowIndex);
+            AppendRowStart(stringBuilder, rowIndex);
             for (var col = 0; col < columnCount; col++)
             {
                 var stringIndex = _sharedStrings.GetOrAdd(columnNames[col]);
-                AppendSharedStringCell(sb, rowIndex, col, stringIndex);
+                AppendSharedStringCell(stringBuilder, rowIndex, col, stringIndex);
             }
-            AppendRowEnd(sb);
+            AppendRowEnd(stringBuilder);
             rowIndex++;
         }
 
@@ -865,13 +865,13 @@ public sealed class ExcelWriter : IExcelWriter
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            AppendRowStart(sb, rowIndex);
+            AppendRowStart(stringBuilder, rowIndex);
             for (var col = 0; col < columnCount; col++)
             {
                 var value = hasMore[col] ? enumerators[col].Current : null;
-                AppendCellValue(sb, rowIndex, col, value);
+                AppendCellValue(stringBuilder, rowIndex, col, value);
             }
-            AppendRowEnd(sb);
+            AppendRowEnd(stringBuilder);
             rowIndex++;
 
             anyHasMore = false;
@@ -887,17 +887,17 @@ public sealed class ExcelWriter : IExcelWriter
 
             if (++batchCount >= RowBatchSize)
             {
-                writer.Write(sb);
-                sb.Clear();
+                writer.Write(stringBuilder);
+                stringBuilder.Clear();
                 batchCount = 0;
             }
         }
 
-        foreach (var e in enumerators)
-            e.Dispose();
+        foreach (var enumerator in enumerators)
+            enumerator.Dispose();
 
-        sb.Append(Internal.OpenXmlConstants.WorksheetEnd);
-        writer.Write(sb);
+        stringBuilder.Append(Internal.OpenXmlConstants.WorksheetEnd);
+        writer.Write(stringBuilder);
     }
 
     /// <summary>
@@ -913,9 +913,9 @@ public sealed class ExcelWriter : IExcelWriter
         using var stream = entry.Open();
         using var writer = new StreamWriter(stream, Encoding.UTF8, BufferSize, true);
 
-        var sb = new StringBuilder(BufferSize);
-        sb.Append(Internal.OpenXmlConstants.XmlDeclaration);
-        sb.Append(Internal.OpenXmlConstants.WorksheetStart);
+        var stringBuilder = new StringBuilder(BufferSize);
+        stringBuilder.Append(Internal.OpenXmlConstants.XmlDeclaration);
+        stringBuilder.Append(Internal.OpenXmlConstants.WorksheetStart);
 
         var columnNames = columns.Keys.ToArray();
         var columnCount = columnNames.Length;
@@ -934,13 +934,13 @@ public sealed class ExcelWriter : IExcelWriter
 
         if (printHeader)
         {
-            AppendRowStart(sb, rowIndex);
+            AppendRowStart(stringBuilder, rowIndex);
             for (var col = 0; col < columnCount; col++)
             {
                 var stringIndex = _sharedStrings.GetOrAdd(columnNames[col]);
-                AppendSharedStringCell(sb, rowIndex, col, stringIndex);
+                AppendSharedStringCell(stringBuilder, rowIndex, col, stringIndex);
             }
-            AppendRowEnd(sb);
+            AppendRowEnd(stringBuilder);
             rowIndex++;
         }
 
@@ -948,13 +948,13 @@ public sealed class ExcelWriter : IExcelWriter
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            AppendRowStart(sb, rowIndex);
+            AppendRowStart(stringBuilder, rowIndex);
             for (var col = 0; col < columnCount; col++)
             {
                 var value = hasMore[col] ? enumerators[col].Current : null;
-                AppendCellValue(sb, rowIndex, col, value);
+                AppendCellValue(stringBuilder, rowIndex, col, value);
             }
-            AppendRowEnd(sb);
+            AppendRowEnd(stringBuilder);
             rowIndex++;
 
             anyHasMore = false;
@@ -970,17 +970,17 @@ public sealed class ExcelWriter : IExcelWriter
 
             if (++batchCount >= RowBatchSize)
             {
-                await writer.WriteAsync(sb, cancellationToken).ConfigureAwait(false);
-                sb.Clear();
+                await writer.WriteAsync(stringBuilder, cancellationToken).ConfigureAwait(false);
+                stringBuilder.Clear();
                 batchCount = 0;
             }
         }
 
-        foreach (var e in enumerators)
-            e.Dispose();
+        foreach (var enumerator in enumerators)
+            enumerator.Dispose();
 
-        sb.Append(Internal.OpenXmlConstants.WorksheetEnd);
-        await writer.WriteAsync(sb, cancellationToken).ConfigureAwait(false);
+        stringBuilder.Append(Internal.OpenXmlConstants.WorksheetEnd);
+        await writer.WriteAsync(stringBuilder, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -1021,26 +1021,26 @@ public sealed class ExcelWriter : IExcelWriter
         using var stream = entry.Open();
         using var writer = new StreamWriter(stream, Encoding.UTF8, BufferSize, true);
 
-        var sb = new StringBuilder(1024);
-        sb.Append(Internal.OpenXmlConstants.XmlDeclaration);
-        sb.Append(Internal.OpenXmlConstants.TypesStart);
-        sb.Append(Internal.OpenXmlConstants.DefaultContentTypes);
-        sb.Append(Internal.OpenXmlConstants.OverrideWorkbook);
+        var stringBuilder = new StringBuilder(1024);
+        stringBuilder.Append(Internal.OpenXmlConstants.XmlDeclaration);
+        stringBuilder.Append(Internal.OpenXmlConstants.TypesStart);
+        stringBuilder.Append(Internal.OpenXmlConstants.DefaultContentTypes);
+        stringBuilder.Append(Internal.OpenXmlConstants.OverrideWorkbook);
 
         if (_sharedStrings.Count > 0)
-            sb.Append(Internal.OpenXmlConstants.OverrideSharedStrings);
+            stringBuilder.Append(Internal.OpenXmlConstants.OverrideSharedStrings);
 
-        sb.Append(Internal.OpenXmlConstants.OverrideStyles);
+        stringBuilder.Append(Internal.OpenXmlConstants.OverrideStyles);
 
         foreach (var sheetFile in _sheetFiles)
         {
-            sb.Append(Internal.OpenXmlConstants.OverrideWorksheetPrefix);
-            sb.Append(sheetFile);
-            sb.Append(Internal.OpenXmlConstants.OverrideWorksheetSuffix);
+            stringBuilder.Append(Internal.OpenXmlConstants.OverrideWorksheetPrefix);
+            stringBuilder.Append(sheetFile);
+            stringBuilder.Append(Internal.OpenXmlConstants.OverrideWorksheetSuffix);
         }
 
-        sb.Append(Internal.OpenXmlConstants.TypesEnd);
-        writer.Write(sb);
+        stringBuilder.Append(Internal.OpenXmlConstants.TypesEnd);
+        writer.Write(stringBuilder);
     }
 
     /// <summary>
@@ -1052,26 +1052,26 @@ public sealed class ExcelWriter : IExcelWriter
         using var stream = entry.Open();
         using var writer = new StreamWriter(stream, Encoding.UTF8, BufferSize, true);
 
-        var sb = new StringBuilder(1024);
-        sb.Append(Internal.OpenXmlConstants.XmlDeclaration);
-        sb.Append(Internal.OpenXmlConstants.TypesStart);
-        sb.Append(Internal.OpenXmlConstants.DefaultContentTypes);
-        sb.Append(Internal.OpenXmlConstants.OverrideWorkbook);
+        var stringBuilder = new StringBuilder(1024);
+        stringBuilder.Append(Internal.OpenXmlConstants.XmlDeclaration);
+        stringBuilder.Append(Internal.OpenXmlConstants.TypesStart);
+        stringBuilder.Append(Internal.OpenXmlConstants.DefaultContentTypes);
+        stringBuilder.Append(Internal.OpenXmlConstants.OverrideWorkbook);
 
         if (_sharedStrings.Count > 0)
-            sb.Append(Internal.OpenXmlConstants.OverrideSharedStrings);
+            stringBuilder.Append(Internal.OpenXmlConstants.OverrideSharedStrings);
 
-        sb.Append(Internal.OpenXmlConstants.OverrideStyles);
+        stringBuilder.Append(Internal.OpenXmlConstants.OverrideStyles);
 
         foreach (var sheetFile in _sheetFiles)
         {
-            sb.Append(Internal.OpenXmlConstants.OverrideWorksheetPrefix);
-            sb.Append(sheetFile);
-            sb.Append(Internal.OpenXmlConstants.OverrideWorksheetSuffix);
+            stringBuilder.Append(Internal.OpenXmlConstants.OverrideWorksheetPrefix);
+            stringBuilder.Append(sheetFile);
+            stringBuilder.Append(Internal.OpenXmlConstants.OverrideWorksheetSuffix);
         }
 
-        sb.Append(Internal.OpenXmlConstants.TypesEnd);
-        await writer.WriteAsync(sb).ConfigureAwait(false);
+        stringBuilder.Append(Internal.OpenXmlConstants.TypesEnd);
+        await writer.WriteAsync(stringBuilder).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -1083,12 +1083,12 @@ public sealed class ExcelWriter : IExcelWriter
         using var stream = entry.Open();
         using var writer = new StreamWriter(stream, Encoding.UTF8, BufferSize, true);
 
-        var sb = new StringBuilder(256);
-        sb.Append(Internal.OpenXmlConstants.XmlDeclaration);
-        sb.Append(Internal.OpenXmlConstants.RelationshipsStart);
-        sb.Append(Internal.OpenXmlConstants.RootRelationship);
-        sb.Append(Internal.OpenXmlConstants.RelationshipsEnd);
-        writer.Write(sb);
+        var stringBuilder = new StringBuilder(256);
+        stringBuilder.Append(Internal.OpenXmlConstants.XmlDeclaration);
+        stringBuilder.Append(Internal.OpenXmlConstants.RelationshipsStart);
+        stringBuilder.Append(Internal.OpenXmlConstants.RootRelationship);
+        stringBuilder.Append(Internal.OpenXmlConstants.RelationshipsEnd);
+        writer.Write(stringBuilder);
     }
 
     /// <summary>
@@ -1100,12 +1100,12 @@ public sealed class ExcelWriter : IExcelWriter
         using var stream = entry.Open();
         using var writer = new StreamWriter(stream, Encoding.UTF8, BufferSize, true);
 
-        var sb = new StringBuilder(256);
-        sb.Append(Internal.OpenXmlConstants.XmlDeclaration);
-        sb.Append(Internal.OpenXmlConstants.RelationshipsStart);
-        sb.Append(Internal.OpenXmlConstants.RootRelationship);
-        sb.Append(Internal.OpenXmlConstants.RelationshipsEnd);
-        await writer.WriteAsync(sb).ConfigureAwait(false);
+        var stringBuilder = new StringBuilder(256);
+        stringBuilder.Append(Internal.OpenXmlConstants.XmlDeclaration);
+        stringBuilder.Append(Internal.OpenXmlConstants.RelationshipsStart);
+        stringBuilder.Append(Internal.OpenXmlConstants.RootRelationship);
+        stringBuilder.Append(Internal.OpenXmlConstants.RelationshipsEnd);
+        await writer.WriteAsync(stringBuilder).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -1117,26 +1117,26 @@ public sealed class ExcelWriter : IExcelWriter
         using var stream = entry.Open();
         using var writer = new StreamWriter(stream, Encoding.UTF8, BufferSize, true);
 
-        var sb = new StringBuilder(512);
-        sb.Append(Internal.OpenXmlConstants.XmlDeclaration);
-        sb.Append(Internal.OpenXmlConstants.WorkbookStart);
-        sb.Append(Internal.OpenXmlConstants.SheetsStart);
+        var stringBuilder = new StringBuilder(512);
+        stringBuilder.Append(Internal.OpenXmlConstants.XmlDeclaration);
+        stringBuilder.Append(Internal.OpenXmlConstants.WorkbookStart);
+        stringBuilder.Append(Internal.OpenXmlConstants.SheetsStart);
 
         for (var i = 0; i < _sheets.Count; i++)
         {
             var sheet = _sheets[i];
-            sb.Append(Internal.OpenXmlConstants.SheetElementPrefix);
-            sb.Append(EscapeXmlAttribute(sheet.Name));
-            sb.Append(Internal.OpenXmlConstants.SheetElementMiddle);
-            sb.Append(i + 1);
-            sb.Append(Internal.OpenXmlConstants.SheetElementSuffix);
-            sb.Append(i + 1);
-            sb.Append(Internal.OpenXmlConstants.SheetElementEnd);
+            stringBuilder.Append(Internal.OpenXmlConstants.SheetElementPrefix);
+            stringBuilder.Append(EscapeXmlAttribute(sheet.Name));
+            stringBuilder.Append(Internal.OpenXmlConstants.SheetElementMiddle);
+            stringBuilder.Append(i + 1);
+            stringBuilder.Append(Internal.OpenXmlConstants.SheetElementSuffix);
+            stringBuilder.Append(i + 1);
+            stringBuilder.Append(Internal.OpenXmlConstants.SheetElementEnd);
         }
 
-        sb.Append(Internal.OpenXmlConstants.SheetsEnd);
-        sb.Append(Internal.OpenXmlConstants.WorkbookEnd);
-        writer.Write(sb);
+        stringBuilder.Append(Internal.OpenXmlConstants.SheetsEnd);
+        stringBuilder.Append(Internal.OpenXmlConstants.WorkbookEnd);
+        writer.Write(stringBuilder);
     }
 
     /// <summary>
@@ -1148,26 +1148,26 @@ public sealed class ExcelWriter : IExcelWriter
         using var stream = entry.Open();
         using var writer = new StreamWriter(stream, Encoding.UTF8, BufferSize, true);
 
-        var sb = new StringBuilder(512);
-        sb.Append(Internal.OpenXmlConstants.XmlDeclaration);
-        sb.Append(Internal.OpenXmlConstants.WorkbookStart);
-        sb.Append(Internal.OpenXmlConstants.SheetsStart);
+        var stringBuilder = new StringBuilder(512);
+        stringBuilder.Append(Internal.OpenXmlConstants.XmlDeclaration);
+        stringBuilder.Append(Internal.OpenXmlConstants.WorkbookStart);
+        stringBuilder.Append(Internal.OpenXmlConstants.SheetsStart);
 
         for (var i = 0; i < _sheets.Count; i++)
         {
             var sheet = _sheets[i];
-            sb.Append(Internal.OpenXmlConstants.SheetElementPrefix);
-            sb.Append(EscapeXmlAttribute(sheet.Name));
-            sb.Append(Internal.OpenXmlConstants.SheetElementMiddle);
-            sb.Append(i + 1);
-            sb.Append(Internal.OpenXmlConstants.SheetElementSuffix);
-            sb.Append(i + 1);
-            sb.Append(Internal.OpenXmlConstants.SheetElementEnd);
+            stringBuilder.Append(Internal.OpenXmlConstants.SheetElementPrefix);
+            stringBuilder.Append(EscapeXmlAttribute(sheet.Name));
+            stringBuilder.Append(Internal.OpenXmlConstants.SheetElementMiddle);
+            stringBuilder.Append(i + 1);
+            stringBuilder.Append(Internal.OpenXmlConstants.SheetElementSuffix);
+            stringBuilder.Append(i + 1);
+            stringBuilder.Append(Internal.OpenXmlConstants.SheetElementEnd);
         }
 
-        sb.Append(Internal.OpenXmlConstants.SheetsEnd);
-        sb.Append(Internal.OpenXmlConstants.WorkbookEnd);
-        await writer.WriteAsync(sb).ConfigureAwait(false);
+        stringBuilder.Append(Internal.OpenXmlConstants.SheetsEnd);
+        stringBuilder.Append(Internal.OpenXmlConstants.WorkbookEnd);
+        await writer.WriteAsync(stringBuilder).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -1179,36 +1179,36 @@ public sealed class ExcelWriter : IExcelWriter
         using var stream = entry.Open();
         using var writer = new StreamWriter(stream, Encoding.UTF8, BufferSize, true);
 
-        var sb = new StringBuilder(512);
-        sb.Append(Internal.OpenXmlConstants.XmlDeclaration);
-        sb.Append(Internal.OpenXmlConstants.RelationshipsStart);
+        var stringBuilder = new StringBuilder(512);
+        stringBuilder.Append(Internal.OpenXmlConstants.XmlDeclaration);
+        stringBuilder.Append(Internal.OpenXmlConstants.RelationshipsStart);
 
-        var rid = 1;
+        var relationshipId = 1;
 
         for (var i = 0; i < _sheetFiles.Count; i++)
         {
-            sb.Append(Internal.OpenXmlConstants.WorksheetRelationshipPrefix);
-            sb.Append(rid);
-            sb.Append(Internal.OpenXmlConstants.WorksheetRelationshipMiddle);
-            sb.Append(_sheetFiles[i]);
-            sb.Append(Internal.OpenXmlConstants.RelationshipEnd);
-            rid++;
+            stringBuilder.Append(Internal.OpenXmlConstants.WorksheetRelationshipPrefix);
+            stringBuilder.Append(relationshipId);
+            stringBuilder.Append(Internal.OpenXmlConstants.WorksheetRelationshipMiddle);
+            stringBuilder.Append(_sheetFiles[i]);
+            stringBuilder.Append(Internal.OpenXmlConstants.RelationshipEnd);
+            relationshipId++;
         }
 
         if (_sharedStrings.Count > 0)
         {
-            sb.Append(Internal.OpenXmlConstants.WorksheetRelationshipPrefix);
-            sb.Append(rid);
-            sb.Append(Internal.OpenXmlConstants.SharedStringsRelationshipMiddle);
-            rid++;
+            stringBuilder.Append(Internal.OpenXmlConstants.WorksheetRelationshipPrefix);
+            stringBuilder.Append(relationshipId);
+            stringBuilder.Append(Internal.OpenXmlConstants.SharedStringsRelationshipMiddle);
+            relationshipId++;
         }
 
-        sb.Append(Internal.OpenXmlConstants.WorksheetRelationshipPrefix);
-        sb.Append(rid);
-        sb.Append(Internal.OpenXmlConstants.StylesRelationshipMiddle);
+        stringBuilder.Append(Internal.OpenXmlConstants.WorksheetRelationshipPrefix);
+        stringBuilder.Append(relationshipId);
+        stringBuilder.Append(Internal.OpenXmlConstants.StylesRelationshipMiddle);
 
-        sb.Append(Internal.OpenXmlConstants.RelationshipsEnd);
-        writer.Write(sb);
+        stringBuilder.Append(Internal.OpenXmlConstants.RelationshipsEnd);
+        writer.Write(stringBuilder);
     }
 
     /// <summary>
@@ -1220,36 +1220,36 @@ public sealed class ExcelWriter : IExcelWriter
         using var stream = entry.Open();
         using var writer = new StreamWriter(stream, Encoding.UTF8, BufferSize, true);
 
-        var sb = new StringBuilder(512);
-        sb.Append(Internal.OpenXmlConstants.XmlDeclaration);
-        sb.Append(Internal.OpenXmlConstants.RelationshipsStart);
+        var stringBuilder = new StringBuilder(512);
+        stringBuilder.Append(Internal.OpenXmlConstants.XmlDeclaration);
+        stringBuilder.Append(Internal.OpenXmlConstants.RelationshipsStart);
 
-        var rid = 1;
+        var relationshipId = 1;
 
         for (var i = 0; i < _sheetFiles.Count; i++)
         {
-            sb.Append(Internal.OpenXmlConstants.WorksheetRelationshipPrefix);
-            sb.Append(rid);
-            sb.Append(Internal.OpenXmlConstants.WorksheetRelationshipMiddle);
-            sb.Append(_sheetFiles[i]);
-            sb.Append(Internal.OpenXmlConstants.RelationshipEnd);
-            rid++;
+            stringBuilder.Append(Internal.OpenXmlConstants.WorksheetRelationshipPrefix);
+            stringBuilder.Append(relationshipId);
+            stringBuilder.Append(Internal.OpenXmlConstants.WorksheetRelationshipMiddle);
+            stringBuilder.Append(_sheetFiles[i]);
+            stringBuilder.Append(Internal.OpenXmlConstants.RelationshipEnd);
+            relationshipId++;
         }
 
         if (_sharedStrings.Count > 0)
         {
-            sb.Append(Internal.OpenXmlConstants.WorksheetRelationshipPrefix);
-            sb.Append(rid);
-            sb.Append(Internal.OpenXmlConstants.SharedStringsRelationshipMiddle);
-            rid++;
+            stringBuilder.Append(Internal.OpenXmlConstants.WorksheetRelationshipPrefix);
+            stringBuilder.Append(relationshipId);
+            stringBuilder.Append(Internal.OpenXmlConstants.SharedStringsRelationshipMiddle);
+            relationshipId++;
         }
 
-        sb.Append(Internal.OpenXmlConstants.WorksheetRelationshipPrefix);
-        sb.Append(rid);
-        sb.Append(Internal.OpenXmlConstants.StylesRelationshipMiddle);
+        stringBuilder.Append(Internal.OpenXmlConstants.WorksheetRelationshipPrefix);
+        stringBuilder.Append(relationshipId);
+        stringBuilder.Append(Internal.OpenXmlConstants.StylesRelationshipMiddle);
 
-        sb.Append(Internal.OpenXmlConstants.RelationshipsEnd);
-        await writer.WriteAsync(sb).ConfigureAwait(false);
+        stringBuilder.Append(Internal.OpenXmlConstants.RelationshipsEnd);
+        await writer.WriteAsync(stringBuilder).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -1362,8 +1362,8 @@ public sealed class ExcelWriter : IExcelWriter
 
         if (type == typeof(string))
         {
-            var s = (string)value;
-            if (string.IsNullOrEmpty(s))
+            var stringValue = (string)value;
+            if (string.IsNullOrEmpty(stringValue))
             {
                 sb.Append(Internal.OpenXmlConstants.CellStartPrefix);
                 Internal.CellReferenceHelper.AppendCellReference(sb, rowIndex, columnIndex);
@@ -1371,7 +1371,7 @@ public sealed class ExcelWriter : IExcelWriter
             }
             else
             {
-                var stringIndex = _sharedStrings.GetOrAdd(s);
+                var stringIndex = _sharedStrings.GetOrAdd(stringValue);
                 sb.Append(Internal.OpenXmlConstants.CellStartPrefix);
                 Internal.CellReferenceHelper.AppendCellReference(sb, rowIndex, columnIndex);
                 sb.Append(Internal.OpenXmlConstants.CellSharedStringMiddle).Append(stringIndex).Append(Internal.OpenXmlConstants.CellValueEnd);
@@ -1386,8 +1386,8 @@ public sealed class ExcelWriter : IExcelWriter
         }
         else if (type == typeof(double) || type == typeof(float))
         {
-            var d = Convert.ToDouble(value);
-            if (double.IsNaN(d) || double.IsInfinity(d))
+            var doubleValue = Convert.ToDouble(value);
+            if (double.IsNaN(doubleValue) || double.IsInfinity(doubleValue))
             {
                 var stringIndex = _sharedStrings.GetOrAdd(value.ToString()!);
                 sb.Append(Internal.OpenXmlConstants.CellStartPrefix);
@@ -1398,7 +1398,7 @@ public sealed class ExcelWriter : IExcelWriter
             {
                 sb.Append(Internal.OpenXmlConstants.CellStartPrefix);
                 Internal.CellReferenceHelper.AppendCellReference(sb, rowIndex, columnIndex);
-                sb.Append(Internal.OpenXmlConstants.CellValueStart).Append(d.ToString("G17", CultureInfo.InvariantCulture)).Append(Internal.OpenXmlConstants.CellValueEnd);
+                sb.Append(Internal.OpenXmlConstants.CellValueStart).Append(doubleValue.ToString("G17", CultureInfo.InvariantCulture)).Append(Internal.OpenXmlConstants.CellValueEnd);
             }
         }
         else if (type == typeof(decimal))
@@ -1426,27 +1426,27 @@ public sealed class ExcelWriter : IExcelWriter
         }
         else if (type == typeof(char))
         {
-            var c = (char)value;
-            var stringIndex = _sharedStrings.GetOrAdd(c.ToString());
+            var charValue = (char)value;
+            var stringIndex = _sharedStrings.GetOrAdd(charValue.ToString());
             sb.Append(Internal.OpenXmlConstants.CellStartPrefix);
             Internal.CellReferenceHelper.AppendCellReference(sb, rowIndex, columnIndex);
             sb.Append(Internal.OpenXmlConstants.CellSharedStringMiddle).Append(stringIndex).Append(Internal.OpenXmlConstants.CellValueEnd);
         }
         else if (type == typeof(DateTime))
         {
-            var dt = (DateTime)value;
-            if (dt.Kind == DateTimeKind.Utc)
-                dt = dt.ToLocalTime();
+            var dateTime = (DateTime)value;
+            if (dateTime.Kind == DateTimeKind.Utc)
+                dateTime = dateTime.ToLocalTime();
             if (!string.IsNullOrEmpty(format))
             {
-                var stringIndex = _sharedStrings.GetOrAdd(dt.ToString(format, CultureInfo.InvariantCulture));
+                var stringIndex = _sharedStrings.GetOrAdd(dateTime.ToString(format, CultureInfo.InvariantCulture));
                 sb.Append(Internal.OpenXmlConstants.CellStartPrefix);
                 Internal.CellReferenceHelper.AppendCellReference(sb, rowIndex, columnIndex);
                 sb.Append(Internal.OpenXmlConstants.CellSharedStringMiddle).Append(stringIndex).Append(Internal.OpenXmlConstants.CellValueEnd);
             }
             else
             {
-                var oaDate = dt.ToOADate();
+                var oaDate = dateTime.ToOADate();
                 sb.Append(Internal.OpenXmlConstants.CellStartPrefix);
                 Internal.CellReferenceHelper.AppendCellReference(sb, rowIndex, columnIndex);
                 sb.Append(Internal.OpenXmlConstants.CellDateTimeMiddle).Append(oaDate.ToString("G17", CultureInfo.InvariantCulture)).Append(Internal.OpenXmlConstants.CellValueEnd);
@@ -1454,8 +1454,8 @@ public sealed class ExcelWriter : IExcelWriter
         }
         else if (type == typeof(DateTimeOffset))
         {
-            var dto = (DateTimeOffset)value;
-            var formatted = !string.IsNullOrEmpty(format) ? dto.ToString(format, CultureInfo.InvariantCulture) : dto.ToString("O");
+            var dateTimeOffset = (DateTimeOffset)value;
+            var formatted = !string.IsNullOrEmpty(format) ? dateTimeOffset.ToString(format, CultureInfo.InvariantCulture) : dateTimeOffset.ToString("O");
             var stringIndex = _sharedStrings.GetOrAdd(formatted);
             sb.Append(Internal.OpenXmlConstants.CellStartPrefix);
             Internal.CellReferenceHelper.AppendCellReference(sb, rowIndex, columnIndex);
@@ -1463,8 +1463,8 @@ public sealed class ExcelWriter : IExcelWriter
         }
         else if (type == typeof(TimeSpan))
         {
-            var ts = (TimeSpan)value;
-            var formatted = !string.IsNullOrEmpty(format) ? ts.ToString(format, CultureInfo.InvariantCulture) : ts.ToString();
+            var timeSpan = (TimeSpan)value;
+            var formatted = !string.IsNullOrEmpty(format) ? timeSpan.ToString(format, CultureInfo.InvariantCulture) : timeSpan.ToString();
             var stringIndex = _sharedStrings.GetOrAdd(formatted);
             sb.Append(Internal.OpenXmlConstants.CellStartPrefix);
             Internal.CellReferenceHelper.AppendCellReference(sb, rowIndex, columnIndex);
@@ -1512,35 +1512,35 @@ public sealed class ExcelWriter : IExcelWriter
         if (index < 0)
             return value;
 
-        var sb = new StringBuilder(value.Length + 16);
-        sb.Append(span.Slice(0, index));
+        var stringBuilder = new StringBuilder(value.Length + 16);
+        stringBuilder.Append(span.Slice(0, index));
 
         for (var i = index; i < span.Length; i++)
         {
-            var c = span[i];
-            switch (c)
+            var currentChar = span[i];
+            switch (currentChar)
             {
                 case '<':
-                    sb.Append("&lt;");
+                    stringBuilder.Append("&lt;");
                     break;
                 case '>':
-                    sb.Append("&gt;");
+                    stringBuilder.Append("&gt;");
                     break;
                 case '&':
-                    sb.Append("&amp;");
+                    stringBuilder.Append("&amp;");
                     break;
                 case '"':
-                    sb.Append("&quot;");
+                    stringBuilder.Append("&quot;");
                     break;
                 case '\'':
-                    sb.Append("&apos;");
+                    stringBuilder.Append("&apos;");
                     break;
                 default:
-                    sb.Append(c);
+                    stringBuilder.Append(currentChar);
                     break;
             }
         }
 
-        return sb.ToString();
+        return stringBuilder.ToString();
     }
 }

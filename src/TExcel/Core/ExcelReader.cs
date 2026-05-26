@@ -319,21 +319,21 @@ public sealed class ExcelReader : IExcelReader
                     continue;
                 }
 
-                var sb = new StringBuilder();
-                var siDepth = reader.Depth;
+                var stringBuilder = new StringBuilder();
+                var elementDepth = reader.Depth;
 
                 while (reader.Read())
                 {
-                    if (reader.NodeType == XmlNodeType.EndElement && reader.LocalName == "si" && reader.Depth == siDepth)
+                    if (reader.NodeType == XmlNodeType.EndElement && reader.LocalName == "si" && reader.Depth == elementDepth)
                         break;
 
                     if (reader.NodeType == XmlNodeType.Element && reader.LocalName == "t")
                     {
-                        sb.Append(reader.ReadString());
+                        stringBuilder.Append(reader.ReadString());
                     }
                 }
 
-                _sharedStrings[index++] = sb.ToString();
+                _sharedStrings[index++] = stringBuilder.ToString();
             }
         }
     }
@@ -359,7 +359,7 @@ public sealed class ExcelReader : IExcelReader
         var orderedProperties = type.GetProperties(BindingFlags.Public | BindingFlags.Instance)
             .Where(p => p.CanWrite && p.GetIndexParameters().Length == 0)
             .Where(p => p.GetCustomAttributes(typeof(ExcelColumnAttribute), false).FirstOrDefault() is not ExcelColumnAttribute attr || !attr.Ignore)
-            .Select(p => (Property: p, Format: (p.GetCustomAttributes(typeof(ExcelColumnAttribute), false).FirstOrDefault() as ExcelColumnAttribute)?.Format))
+            .Select(prop => (Property: prop, Format: (prop.GetCustomAttributes(typeof(ExcelColumnAttribute), false).FirstOrDefault() as ExcelColumnAttribute)?.Format))
             .ToArray();
 
         var columnMapping = new Dictionary<int, (PropertyInfo Property, string? Format)>();
@@ -392,10 +392,10 @@ public sealed class ExcelReader : IExcelReader
                     currentColumnIndex = col;
                     if (col >= currentRowValues.Length)
                     {
-                        var newLen = currentRowValues.Length;
-                        while (newLen <= col)
-                            newLen = newLen == 0 ? 16 : newLen << 1;
-                        var newArray = new string?[newLen];
+                        var newLength = currentRowValues.Length;
+                        while (newLength <= col)
+                            newLength = newLength == 0 ? 16 : newLength << 1;
+                        var newArray = new string?[newLength];
                         Array.Copy(currentRowValues, newArray, currentRowValues.Length);
                         currentRowValues = newArray;
                     }
@@ -431,7 +431,7 @@ public sealed class ExcelReader : IExcelReader
                     continue;
                 }
 
-                var item = new T();
+                var entity = new T();
 
                 if (hasHeader)
                 {
@@ -452,7 +452,7 @@ public sealed class ExcelReader : IExcelReader
                             try
                             {
                                 var convertedValue = ConvertValue(value, propEntry.Property.PropertyType, propEntry.Format);
-                                propEntry.Property.SetValueFast(item, convertedValue);
+                                propEntry.Property.SetValueFast(entity, convertedValue);
                             }
                             catch (Exception ex)
                             {
@@ -484,7 +484,7 @@ public sealed class ExcelReader : IExcelReader
                             try
                             {
                                 var convertedValue = ConvertValue(value, propEntry.Property.PropertyType, propEntry.Format);
-                                propEntry.Property.SetValueFast(item, convertedValue);
+                                propEntry.Property.SetValueFast(entity, convertedValue);
                             }
                             catch (Exception ex)
                             {
@@ -505,7 +505,7 @@ public sealed class ExcelReader : IExcelReader
                         try
                         {
                             var convertedValue = ConvertValue(value, propEntry.Property.PropertyType, propEntry.Format);
-                            propEntry.Property.SetValueFast(item, convertedValue);
+                            propEntry.Property.SetValueFast(entity, convertedValue);
                         }
                         catch (Exception ex)
                         {
@@ -514,7 +514,7 @@ public sealed class ExcelReader : IExcelReader
                     }
                 }
 
-                yield return item;
+                yield return entity;
             }
         }
     }
@@ -539,7 +539,7 @@ public sealed class ExcelReader : IExcelReader
         var orderedProperties = type.GetProperties(BindingFlags.Public | BindingFlags.Instance)
             .Where(p => p.CanWrite && p.GetIndexParameters().Length == 0)
             .Where(p => p.GetCustomAttributes(typeof(ExcelColumnAttribute), false).FirstOrDefault() is not ExcelColumnAttribute attr || !attr.Ignore)
-            .Select(p => (Property: p, Format: (p.GetCustomAttributes(typeof(ExcelColumnAttribute), false).FirstOrDefault() as ExcelColumnAttribute)?.Format))
+            .Select(prop => (Property: prop, Format: (prop.GetCustomAttributes(typeof(ExcelColumnAttribute), false).FirstOrDefault() as ExcelColumnAttribute)?.Format))
             .ToArray();
 
         var columnMapping = new Dictionary<int, (PropertyInfo Property, string? Format)>();
@@ -570,10 +570,10 @@ public sealed class ExcelReader : IExcelReader
                     currentColumnIndex = col;
                     if (col >= currentRowValues.Length)
                     {
-                        var newLen = currentRowValues.Length;
-                        while (newLen <= col)
-                            newLen = newLen == 0 ? 16 : newLen << 1;
-                        var newArray = new string?[newLen];
+                        var newLength = currentRowValues.Length;
+                        while (newLength <= col)
+                            newLength = newLength == 0 ? 16 : newLength << 1;
+                        var newArray = new string?[newLength];
                         Array.Copy(currentRowValues, newArray, currentRowValues.Length);
                         currentRowValues = newArray;
                     }
@@ -609,7 +609,7 @@ public sealed class ExcelReader : IExcelReader
                     continue;
                 }
 
-                var item = new T();
+                var entity = new T();
 
                 if (headers != null)
                 {
@@ -628,7 +628,7 @@ public sealed class ExcelReader : IExcelReader
                         try
                         {
                             var convertedValue = ConvertValue(value, propEntry.Property.PropertyType, propEntry.Format);
-                            propEntry.Property.SetValueFast(item, convertedValue);
+                            propEntry.Property.SetValueFast(entity, convertedValue);
                         }
                         catch (Exception ex)
                         {
@@ -648,7 +648,7 @@ public sealed class ExcelReader : IExcelReader
                         try
                         {
                             var convertedValue = ConvertValue(value, propEntry.Property.PropertyType, propEntry.Format);
-                            propEntry.Property.SetValueFast(item, convertedValue);
+                            propEntry.Property.SetValueFast(entity, convertedValue);
                         }
                         catch (Exception ex)
                         {
@@ -657,7 +657,7 @@ public sealed class ExcelReader : IExcelReader
                     }
                 }
 
-                yield return item;
+                yield return entity;
             }
         }
     }
@@ -703,10 +703,10 @@ public sealed class ExcelReader : IExcelReader
                     currentColumnIndex = col;
                     if (col >= currentRowValues.Length)
                     {
-                        var newLen = currentRowValues.Length;
-                        while (newLen <= col)
-                            newLen = newLen == 0 ? 16 : newLen << 1;
-                        var newArray = new string?[newLen];
+                        var newLength = currentRowValues.Length;
+                        while (newLength <= col)
+                            newLength = newLength == 0 ? 16 : newLength << 1;
+                        var newArray = new string?[newLength];
                         Array.Copy(currentRowValues, newArray, currentRowValues.Length);
                         currentRowValues = newArray;
                     }
@@ -810,10 +810,10 @@ public sealed class ExcelReader : IExcelReader
                     currentColumnIndex = col;
                     if (col >= currentRowValues.Length)
                     {
-                        var newLen = currentRowValues.Length;
-                        while (newLen <= col)
-                            newLen = newLen == 0 ? 16 : newLen << 1;
-                        var newArray = new string?[newLen];
+                        var newLength = currentRowValues.Length;
+                        while (newLength <= col)
+                            newLength = newLength == 0 ? 16 : newLength << 1;
+                        var newArray = new string?[newLength];
                         Array.Copy(currentRowValues, newArray, currentRowValues.Length);
                         currentRowValues = newArray;
                     }
@@ -823,8 +823,8 @@ public sealed class ExcelReader : IExcelReader
                     currentColumnIndex++;
                     if (currentColumnIndex >= currentRowValues.Length)
                     {
-                        var newLen = currentRowValues.Length == 0 ? 16 : currentRowValues.Length << 1;
-                        var newArray = new string?[newLen];
+                        var newLength = currentRowValues.Length == 0 ? 16 : currentRowValues.Length << 1;
+                        var newArray = new string?[newLength];
                         Array.Copy(currentRowValues, newArray, currentRowValues.Length);
                         currentRowValues = newArray;
                     }
@@ -913,10 +913,10 @@ public sealed class ExcelReader : IExcelReader
                     currentColumnIndex = col;
                     if (col >= currentRowValues.Length)
                     {
-                        var newLen = currentRowValues.Length;
-                        while (newLen <= col)
-                            newLen = newLen == 0 ? 16 : newLen << 1;
-                        var newArray = new string?[newLen];
+                        var newLength = currentRowValues.Length;
+                        while (newLength <= col)
+                            newLength = newLength == 0 ? 16 : newLength << 1;
+                        var newArray = new string?[newLength];
                         Array.Copy(currentRowValues, newArray, currentRowValues.Length);
                         currentRowValues = newArray;
                     }
@@ -991,10 +991,10 @@ public sealed class ExcelReader : IExcelReader
                     currentColumnIndex = col;
                     if (col >= currentRowValues.Length)
                     {
-                        var newLen = currentRowValues.Length;
-                        while (newLen <= col)
-                            newLen = newLen == 0 ? 16 : newLen << 1;
-                        var newArray = new string?[newLen];
+                        var newLength = currentRowValues.Length;
+                        while (newLength <= col)
+                            newLength = newLength == 0 ? 16 : newLength << 1;
+                        var newArray = new string?[newLength];
                         Array.Copy(currentRowValues, newArray, currentRowValues.Length);
                         currentRowValues = newArray;
                     }
@@ -1251,57 +1251,57 @@ public sealed class ExcelReader : IExcelReader
             return value;
 
         if (underlyingType == typeof(int))
-            return int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var i) ? i : 0;
+            return int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var intValue) ? intValue : 0;
 
         if (underlyingType == typeof(long))
-            return long.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var l) ? l : 0L;
+            return long.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var longValue) ? longValue : 0L;
 
         if (underlyingType == typeof(short))
-            return short.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var s) ? s : (short)0;
+            return short.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var shortValue) ? shortValue : (short)0;
 
         if (underlyingType == typeof(byte))
-            return byte.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var b) ? b : (byte)0;
+            return byte.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var byteValue) ? byteValue : (byte)0;
 
         if (underlyingType == typeof(char))
             return value.Length > 0 ? value[0] : '\0';
 
         if (underlyingType == typeof(double))
-            return double.TryParse(value, NumberStyles.Float | NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var d) ? d : 0.0;
+            return double.TryParse(value, NumberStyles.Float | NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var doubleValue) ? doubleValue : 0.0;
 
         if (underlyingType == typeof(float))
-            return float.TryParse(value, NumberStyles.Float | NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var f) ? f : 0f;
+            return float.TryParse(value, NumberStyles.Float | NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var floatValue) ? floatValue : 0f;
 
         if (underlyingType == typeof(decimal))
-            return decimal.TryParse(value, NumberStyles.Float | NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var dec) ? dec : 0m;
+            return decimal.TryParse(value, NumberStyles.Float | NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var decimalValue) ? decimalValue : 0m;
 
         if (underlyingType == typeof(bool))
-            return bool.TryParse(value, out var b) ? b : value == "1" || value.Equals("true", StringComparison.OrdinalIgnoreCase);
+            return bool.TryParse(value, out var boolValue) ? boolValue : value == "1" || value.Equals("true", StringComparison.OrdinalIgnoreCase);
 
         if (underlyingType == typeof(DateTime))
         {
-            if (double.TryParse(value, NumberStyles.Float | NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var oaDate) && oaDate > 0 && oaDate < 2958466)
-                return DateTime.FromOADate(oaDate);
-            if (DateTime.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.None, out var dt))
-                return dt;
+            if (double.TryParse(value, NumberStyles.Float | NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var oleAutomationDate) && oleAutomationDate > 0 && oleAutomationDate < 2958466)
+                return DateTime.FromOADate(oleAutomationDate);
+            if (DateTime.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.None, out var dateTime))
+                return dateTime;
             return DateTime.MinValue;
         }
 
         if (underlyingType == typeof(DateTimeOffset))
         {
-            if (DateTimeOffset.TryParseExact(value, "O", CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var dto))
-                return dto;
-            if (double.TryParse(value, NumberStyles.Float | NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var oaDate) && oaDate > 0 && oaDate < 2958466)
-                return new DateTimeOffset(DateTime.FromOADate(oaDate));
-            if (DateTimeOffset.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.None, out dto))
-                return dto;
+            if (DateTimeOffset.TryParseExact(value, "O", CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var dateTimeOffset))
+                return dateTimeOffset;
+            if (double.TryParse(value, NumberStyles.Float | NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var oleAutomationDate) && oleAutomationDate > 0 && oleAutomationDate < 2958466)
+                return new DateTimeOffset(DateTime.FromOADate(oleAutomationDate));
+            if (DateTimeOffset.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.None, out dateTimeOffset))
+                return dateTimeOffset;
             return DateTimeOffset.MinValue;
         }
 
         if (underlyingType == typeof(Guid))
-            return Guid.TryParse(value, out var g) ? g : Guid.Empty;
+            return Guid.TryParse(value, out var guidValue) ? guidValue : Guid.Empty;
 
         if (underlyingType == typeof(TimeSpan))
-            return TimeSpan.TryParse(value, CultureInfo.InvariantCulture, out var ts) ? ts : TimeSpan.Zero;
+            return TimeSpan.TryParse(value, CultureInfo.InvariantCulture, out var timeSpan) ? timeSpan : TimeSpan.Zero;
 
         if (underlyingType.IsEnum)
         {
@@ -1330,18 +1330,18 @@ public sealed class ExcelReader : IExcelReader
 
             if (underlyingType == typeof(DateTime))
             {
-                if (DateTime.TryParseExact(value, format, CultureInfo.InvariantCulture, DateTimeStyles.None, out var dt))
-                    return dt;
+                if (DateTime.TryParseExact(value, format, CultureInfo.InvariantCulture, DateTimeStyles.None, out var dateTime))
+                    return dateTime;
             }
             else if (underlyingType == typeof(DateTimeOffset))
             {
-                if (DateTimeOffset.TryParseExact(value, format, CultureInfo.InvariantCulture, DateTimeStyles.None, out var dto))
-                    return dto;
+                if (DateTimeOffset.TryParseExact(value, format, CultureInfo.InvariantCulture, DateTimeStyles.None, out var dateTimeOffset))
+                    return dateTimeOffset;
             }
             else if (underlyingType == typeof(TimeSpan))
             {
-                if (TimeSpan.TryParseExact(value, format, CultureInfo.InvariantCulture, out var ts))
-                    return ts;
+                if (TimeSpan.TryParseExact(value, format, CultureInfo.InvariantCulture, out var timeSpan))
+                    return timeSpan;
             }
         }
 
@@ -1356,19 +1356,19 @@ public sealed class ExcelReader : IExcelReader
     private static Dictionary<string, (PropertyInfo Property, string? Format)> BuildPropertyMap<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T>() where T : class
     {
         var type = typeof(T);
-        var props = type.GetProperties(BindingFlags.Public | BindingFlags.Instance)
+        var properties = type.GetProperties(BindingFlags.Public | BindingFlags.Instance)
             .Where(p => p.CanWrite && p.GetIndexParameters().Length == 0)
             .Where(p => p.GetCustomAttributes(typeof(ExcelColumnAttribute), false).FirstOrDefault() is not ExcelColumnAttribute attr || !attr.Ignore);
 
-        var dict = new Dictionary<string, (PropertyInfo Property, string? Format)>(StringComparer.OrdinalIgnoreCase);
-        foreach (var prop in props)
+        var propertyMap = new Dictionary<string, (PropertyInfo Property, string? Format)>(StringComparer.OrdinalIgnoreCase);
+        foreach (var prop in properties)
         {
             var attr = prop.GetCustomAttributes(typeof(ExcelColumnAttribute), false).FirstOrDefault() as ExcelColumnAttribute;
-            dict[prop.Name] = (prop, attr?.Format);
-            if (attr?.Name != null && !dict.ContainsKey(attr.Name))
-                dict[attr.Name] = (prop, attr?.Format);
+            propertyMap[prop.Name] = (prop, attr?.Format);
+            if (attr?.Name != null && !propertyMap.ContainsKey(attr.Name))
+                propertyMap[attr.Name] = (prop, attr?.Format);
         }
 
-        return dict;
+        return propertyMap;
     }
 }

@@ -59,31 +59,31 @@ internal sealed class SharedStringsTable
     /// <param name="writer">目标 StreamWriter</param>
     public void WriteTo(StreamWriter writer)
     {
-        var sb = new StringBuilder(Math.Min(65536, _strings.Count * 64 + 256));
-        sb.Append(OpenXmlConstants.XmlDeclaration);
-        sb.Append(OpenXmlConstants.SstStartPrefix);
-        sb.Append(_strings.Count);
-        sb.Append("\" uniqueCount=\"");
-        sb.Append(_strings.Count);
-        sb.Append("\">");
+        var stringBuilder = new StringBuilder(Math.Min(65536, _strings.Count * 64 + 256));
+        stringBuilder.Append(OpenXmlConstants.XmlDeclaration);
+        stringBuilder.Append(OpenXmlConstants.SstStartPrefix);
+        stringBuilder.Append(_strings.Count);
+        stringBuilder.Append("\" uniqueCount=\"");
+        stringBuilder.Append(_strings.Count);
+        stringBuilder.Append("\">");
 
         var batchCount = 0;
-        foreach (var s in _strings)
+        foreach (var stringValue in _strings)
         {
-            sb.Append("<si><t>");
-            AppendEscapedString(sb, s);
-            sb.Append("</t></si>");
+            stringBuilder.Append("<si><t>");
+            AppendEscapedString(stringBuilder, stringValue);
+            stringBuilder.Append("</t></si>");
 
             if (++batchCount >= BatchSize)
             {
-                writer.Write(sb);
-                sb.Clear();
+                writer.Write(stringBuilder);
+                stringBuilder.Clear();
                 batchCount = 0;
             }
         }
 
-        sb.Append("</sst>");
-        writer.Write(sb);
+        stringBuilder.Append("</sst>");
+        writer.Write(stringBuilder);
     }
 
     /// <summary>
@@ -93,31 +93,31 @@ internal sealed class SharedStringsTable
     /// <param name="writer">目标 StreamWriter</param>
     public async ValueTask WriteToAsync(StreamWriter writer)
     {
-        var sb = new StringBuilder(Math.Min(65536, _strings.Count * 64 + 256));
-        sb.Append(OpenXmlConstants.XmlDeclaration);
-        sb.Append(OpenXmlConstants.SstStartPrefix);
-        sb.Append(_strings.Count);
-        sb.Append("\" uniqueCount=\"");
-        sb.Append(_strings.Count);
-        sb.Append("\">");
+        var stringBuilder = new StringBuilder(Math.Min(65536, _strings.Count * 64 + 256));
+        stringBuilder.Append(OpenXmlConstants.XmlDeclaration);
+        stringBuilder.Append(OpenXmlConstants.SstStartPrefix);
+        stringBuilder.Append(_strings.Count);
+        stringBuilder.Append("\" uniqueCount=\"");
+        stringBuilder.Append(_strings.Count);
+        stringBuilder.Append("\">");
 
         var batchCount = 0;
-        foreach (var s in _strings)
+        foreach (var stringValue in _strings)
         {
-            sb.Append("<si><t>");
-            AppendEscapedString(sb, s);
-            sb.Append("</t></si>");
+            stringBuilder.Append("<si><t>");
+            AppendEscapedString(stringBuilder, stringValue);
+            stringBuilder.Append("</t></si>");
 
             if (++batchCount >= BatchSize)
             {
-                await writer.WriteAsync(sb).ConfigureAwait(false);
-                sb.Clear();
+                await writer.WriteAsync(stringBuilder).ConfigureAwait(false);
+                stringBuilder.Clear();
                 batchCount = 0;
             }
         }
 
-        sb.Append("</sst>");
-        await writer.WriteAsync(sb).ConfigureAwait(false);
+        stringBuilder.Append("</sst>");
+        await writer.WriteAsync(stringBuilder).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -150,9 +150,9 @@ internal sealed class SharedStringsTable
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static bool NeedsEscape(string value)
     {
-        foreach (var c in value)
+        foreach (var ch in value)
         {
-            if (c is '<' or '>' or '&' or '"' or '\'' or '\t' or '\n' or '\r' || IsInvalidXmlChar(c))
+            if (ch is '<' or '>' or '&' or '"' or '\'' or '\t' or '\n' or '\r' || IsInvalidXmlChar(ch))
                 return true;
         }
         return false;
@@ -167,9 +167,9 @@ internal sealed class SharedStringsTable
     /// <param name="value">要转义的字符串</param>
     private static void AppendEscapedStringSlow(StringBuilder sb, string value)
     {
-        foreach (var c in value)
+        foreach (var ch in value)
         {
-            switch (c)
+            switch (ch)
             {
                 case '<':
                     sb.Append("&lt;");
@@ -196,13 +196,13 @@ internal sealed class SharedStringsTable
                     sb.Append("&#xD;");
                     break;
                 default:
-                    if (IsInvalidXmlChar(c))
+                    if (IsInvalidXmlChar(ch))
                     {
                         sb.Append('\uFFFD');
                     }
                     else
                     {
-                        sb.Append(c);
+                        sb.Append(ch);
                     }
                     break;
             }
@@ -215,19 +215,19 @@ internal sealed class SharedStringsTable
     /// 注意：代理对字符（0xD800-0xDFFF）在 UTF-16 中用于表示补充字符（如 Emoji），
     /// 它们成对出现时是有效的，因此不应被标记为无效
     /// </summary>
-    /// <param name="c">要检查的字符</param>
+    /// <param name="ch">要检查的字符</param>
     /// <returns>如果是无效 XML 字符返回 true，否则返回 false</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static bool IsInvalidXmlChar(char c)
+    private static bool IsInvalidXmlChar(char ch)
     {
-        var code = (int)c;
-        if (code is 0x9 or 0xA or 0xD)
+        var codePoint = (int)ch;
+        if (codePoint is 0x9 or 0xA or 0xD)
             return false;
-        if (code >= 0x20 && code <= 0xD7FF)
+        if (codePoint >= 0x20 && codePoint <= 0xD7FF)
             return false;
-        if (code >= 0xE000 && code <= 0xFFFD)
+        if (codePoint >= 0xE000 && codePoint <= 0xFFFD)
             return false;
-        if (code >= 0xD800 && code <= 0xDFFF)
+        if (codePoint >= 0xD800 && codePoint <= 0xDFFF)
             return false;
         return true;
     }
