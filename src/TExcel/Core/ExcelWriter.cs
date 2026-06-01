@@ -77,6 +77,26 @@ public sealed class ExcelWriter : IExcelWriter
     private bool _disposed;
 
     /// <summary>
+    /// 当前打开的 Sheet 的 StreamWriter（保持打开以支持追加）
+    /// </summary>
+    private StreamWriter? _openSheetWriter;
+
+    /// <summary>
+    /// 当前打开的 Sheet 的底层 Stream
+    /// </summary>
+    private Stream? _openSheetStream;
+
+    /// <summary>
+    /// 当前打开的 Sheet 的行索引
+    /// </summary>
+    private int _openSheetRowIndex;
+
+    /// <summary>
+    /// 当前打开的 Sheet 的列信息
+    /// </summary>
+    private List<(string Name, PropertyInfo Property, int Order, string? Format)>? _openSheetColumns;
+
+    /// <summary>
     /// 初始化 ExcelWriter 实例
     /// </summary>
     /// <param name="stream">输出流，Excel 内容将写入此流</param>
@@ -343,6 +363,7 @@ public sealed class ExcelWriter : IExcelWriter
         ObjectDisposedException.ThrowIf(_disposed, typeof(ExcelWriter));
         ThrowIfCompleted();
 
+        CloseOpenSheet();
         WriteFinalFiles();
         _completed = true;
     }
@@ -358,6 +379,7 @@ public sealed class ExcelWriter : IExcelWriter
         ObjectDisposedException.ThrowIf(_disposed, typeof(ExcelWriter));
         ThrowIfCompleted();
 
+        await CloseOpenSheetAsync().ConfigureAwait(false);
         await WriteFinalFilesAsync().ConfigureAwait(false);
         _completed = true;
     }
@@ -378,11 +400,16 @@ public sealed class ExcelWriter : IExcelWriter
         {
             try
             {
+                CloseOpenSheet();
                 WriteFinalFiles();
             }
             catch
             {
             }
+        }
+        else
+        {
+            CloseOpenSheet();
         }
 
         _zipArchive?.Dispose();
@@ -401,6 +428,188 @@ public sealed class ExcelWriter : IExcelWriter
     {
         Dispose();
         return ValueTask.CompletedTask;
+    }
+
+    /// <summary>
+    /// 追加实体数据到最近写入的 Sheet（不写入列头）
+    /// </summary>
+    /// <typeparam name="T">数据类型</typeparam>
+    /// <param name="data">要追加的数据集合</param>
+    /// <param name="cancellationToken">取消令牌</param>
+    /// <exception cref="InvalidOperationException">没有已打开的 Sheet 时抛出</exception>
+    public void AppendSheet<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T>(IEnumerable<T> data, CancellationToken cancellationToken = default) where T : class
+    {
+        ObjectDisposedException.ThrowIf(_disposed, typeof(ExcelWriter));
+        ThrowIfCompleted();
+
+        if (_openSheetWriter == null || _openSheetColumns == null)
+            throw new InvalidOperationException("No open sheet to append to. Call WriteSheet first.");
+
+        var columns = _openSheetColumns;
+        var rowIndex = _openSheetRowIndex;
+        var columnCount = columns.Count;
+        var stringBuilder = new StringBuilder(BufferSize);
+        var batchCount = 0;
+
+        foreach (var item in data)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            AppendRowStart(stringBuilder, rowIndex);
+            for (var col = 0; col < columnCount; col++)
+            {
+                var value = columns[col].Property.GetValueFast(item);
+                AppendCellValue(stringBuilder, rowIndex, col, value, columns[col].Format);
+            }
+            AppendRowEnd(stringBuilder);
+            rowIndex++;
+
+            if (++batchCount >= RowBatchSize)
+            {
+                _openSheetWriter.Write(stringBuilder);
+                stringBuilder.Clear();
+                batchCount = 0;
+            }
+        }
+
+        _openSheetWriter.Write(stringBuilder);
+        _openSheetRowIndex = rowIndex;
+    }
+
+    /// <summary>
+    /// 异步追加实体数据到最近写入的 Sheet（不写入列头）
+    /// </summary>
+    /// <typeparam name="T">数据类型</typeparam>
+    /// <param name="data">要追加的数据集合</param>
+    /// <param name="cancellationToken">取消令牌</param>
+    /// <returns>表示异步操作的任务</returns>
+    /// <exception cref="InvalidOperationException">没有已打开的 Sheet 时抛出</exception>
+    public async ValueTask AppendSheetAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T>(IEnumerable<T> data, CancellationToken cancellationToken = default) where T : class
+    {
+        ObjectDisposedException.ThrowIf(_disposed, typeof(ExcelWriter));
+        ThrowIfCompleted();
+
+        if (_openSheetWriter == null || _openSheetColumns == null)
+            throw new InvalidOperationException("No open sheet to append to. Call WriteSheet first.");
+
+        var columns = _openSheetColumns;
+        var rowIndex = _openSheetRowIndex;
+        var columnCount = columns.Count;
+        var stringBuilder = new StringBuilder(BufferSize);
+        var batchCount = 0;
+
+        foreach (var item in data)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            AppendRowStart(stringBuilder, rowIndex);
+            for (var col = 0; col < columnCount; col++)
+            {
+                var value = columns[col].Property.GetValueFast(item);
+                AppendCellValue(stringBuilder, rowIndex, col, value, columns[col].Format);
+            }
+            AppendRowEnd(stringBuilder);
+            rowIndex++;
+
+            if (++batchCount >= RowBatchSize)
+            {
+                await _openSheetWriter.WriteAsync(stringBuilder, cancellationToken).ConfigureAwait(false);
+                stringBuilder.Clear();
+                batchCount = 0;
+            }
+        }
+
+        await _openSheetWriter.WriteAsync(stringBuilder, cancellationToken).ConfigureAwait(false);
+        _openSheetRowIndex = rowIndex;
+    }
+
+    /// <summary>
+    /// 异步追加异步枚举实体数据到最近写入的 Sheet（不写入列头）
+    /// </summary>
+    /// <typeparam name="T">数据类型</typeparam>
+    /// <param name="data">要追加的异步枚举数据集合</param>
+    /// <param name="cancellationToken">取消令牌</param>
+    /// <returns>表示异步操作的任务</returns>
+    /// <exception cref="InvalidOperationException">没有已打开的 Sheet 时抛出</exception>
+    public async ValueTask AppendSheetAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T>(IAsyncEnumerable<T> data, CancellationToken cancellationToken = default) where T : class
+    {
+        ObjectDisposedException.ThrowIf(_disposed, typeof(ExcelWriter));
+        ThrowIfCompleted();
+
+        if (_openSheetWriter == null || _openSheetColumns == null)
+            throw new InvalidOperationException("No open sheet to append to. Call WriteSheet first.");
+
+        var columns = _openSheetColumns;
+        var rowIndex = _openSheetRowIndex;
+        var columnCount = columns.Count;
+        var stringBuilder = new StringBuilder(BufferSize);
+        var batchCount = 0;
+
+        await foreach (var item in data.WithCancellation(cancellationToken).ConfigureAwait(false))
+        {
+            AppendRowStart(stringBuilder, rowIndex);
+            for (var col = 0; col < columnCount; col++)
+            {
+                var value = columns[col].Property.GetValueFast(item);
+                AppendCellValue(stringBuilder, rowIndex, col, value, columns[col].Format);
+            }
+            AppendRowEnd(stringBuilder);
+            rowIndex++;
+
+            if (++batchCount >= RowBatchSize)
+            {
+                await _openSheetWriter.WriteAsync(stringBuilder, cancellationToken).ConfigureAwait(false);
+                stringBuilder.Clear();
+                batchCount = 0;
+            }
+        }
+
+        await _openSheetWriter.WriteAsync(stringBuilder, cancellationToken).ConfigureAwait(false);
+        _openSheetRowIndex = rowIndex;
+    }
+
+    /// <summary>
+    /// 关闭当前打开的 Sheet（写入 WorksheetEnd 并释放资源）
+    /// </summary>
+    private void CloseOpenSheet()
+    {
+        if (_openSheetWriter != null)
+        {
+            _openSheetWriter.Write(Internal.OpenXmlConstants.WorksheetEnd);
+            _openSheetWriter.Dispose();
+            _openSheetWriter = null;
+        }
+
+        if (_openSheetStream != null)
+        {
+            _openSheetStream.Dispose();
+            _openSheetStream = null;
+        }
+
+        _openSheetRowIndex = 0;
+        _openSheetColumns = null;
+    }
+
+    /// <summary>
+    /// 异步关闭当前打开的 Sheet
+    /// </summary>
+    private async ValueTask CloseOpenSheetAsync()
+    {
+        if (_openSheetWriter != null)
+        {
+            await _openSheetWriter.WriteAsync(Internal.OpenXmlConstants.WorksheetEnd).ConfigureAwait(false);
+            await _openSheetWriter.DisposeAsync().ConfigureAwait(false);
+            _openSheetWriter = null;
+        }
+
+        if (_openSheetStream != null)
+        {
+            await _openSheetStream.DisposeAsync().ConfigureAwait(false);
+            _openSheetStream = null;
+        }
+
+        _openSheetRowIndex = 0;
+        _openSheetColumns = null;
     }
 
     /// <summary>
@@ -457,9 +666,11 @@ public sealed class ExcelWriter : IExcelWriter
     /// <param name="cancellationToken">取消令牌</param>
     private void WriteSheetInternal<T>(IEnumerable<T> data, List<(string Name, PropertyInfo Property, int Order, string? Format)> columns, string sheetFileName, bool printHeader, CancellationToken cancellationToken)
     {
+        CloseOpenSheet();
+
         var entry = _zipArchive!.CreateEntry("xl/worksheets/" + sheetFileName, CompressionLevel.Fastest);
-        using var stream = entry.Open();
-        using var writer = new StreamWriter(stream, Encoding.UTF8, BufferSize, true);
+        _openSheetStream = entry.Open();
+        _openSheetWriter = new StreamWriter(_openSheetStream, Encoding.UTF8, BufferSize, true);
 
         var stringBuilder = new StringBuilder(BufferSize);
         stringBuilder.Append(Internal.OpenXmlConstants.XmlDeclaration);
@@ -497,14 +708,15 @@ public sealed class ExcelWriter : IExcelWriter
 
             if (++batchCount >= RowBatchSize)
             {
-                writer.Write(stringBuilder);
+                _openSheetWriter.Write(stringBuilder);
                 stringBuilder.Clear();
                 batchCount = 0;
             }
         }
 
-        stringBuilder.Append(Internal.OpenXmlConstants.WorksheetEnd);
-        writer.Write(stringBuilder);
+        _openSheetWriter.Write(stringBuilder);
+        _openSheetRowIndex = rowIndex;
+        _openSheetColumns = columns;
     }
 
     /// <summary>
@@ -518,9 +730,11 @@ public sealed class ExcelWriter : IExcelWriter
     /// <param name="cancellationToken">取消令牌</param>
     private async ValueTask WriteSheetInternalAsync<T>(IEnumerable<T> data, List<(string Name, PropertyInfo Property, int Order, string? Format)> columns, string sheetFileName, bool printHeader, CancellationToken cancellationToken)
     {
+        CloseOpenSheet();
+
         var entry = _zipArchive!.CreateEntry("xl/worksheets/" + sheetFileName, CompressionLevel.Fastest);
-        using var stream = entry.Open();
-        using var writer = new StreamWriter(stream, Encoding.UTF8, BufferSize, true);
+        _openSheetStream = entry.Open();
+        _openSheetWriter = new StreamWriter(_openSheetStream, Encoding.UTF8, BufferSize, true);
 
         var stringBuilder = new StringBuilder(BufferSize);
         stringBuilder.Append(Internal.OpenXmlConstants.XmlDeclaration);
@@ -558,14 +772,15 @@ public sealed class ExcelWriter : IExcelWriter
 
             if (++batchCount >= RowBatchSize)
             {
-                await writer.WriteAsync(stringBuilder, cancellationToken).ConfigureAwait(false);
+                await _openSheetWriter.WriteAsync(stringBuilder, cancellationToken).ConfigureAwait(false);
                 stringBuilder.Clear();
                 batchCount = 0;
             }
         }
 
-        stringBuilder.Append(Internal.OpenXmlConstants.WorksheetEnd);
-        await writer.WriteAsync(stringBuilder, cancellationToken).ConfigureAwait(false);
+        await _openSheetWriter.WriteAsync(stringBuilder, cancellationToken).ConfigureAwait(false);
+        _openSheetRowIndex = rowIndex;
+        _openSheetColumns = columns;
     }
 
     /// <summary>
@@ -579,9 +794,11 @@ public sealed class ExcelWriter : IExcelWriter
     /// <param name="cancellationToken">取消令牌</param>
     private async ValueTask WriteSheetInternalAsync<T>(IAsyncEnumerable<T> data, List<(string Name, PropertyInfo Property, int Order, string? Format)> columns, string sheetFileName, bool printHeader, CancellationToken cancellationToken)
     {
+        CloseOpenSheet();
+
         var entry = _zipArchive!.CreateEntry("xl/worksheets/" + sheetFileName, CompressionLevel.Fastest);
-        using var stream = entry.Open();
-        using var writer = new StreamWriter(stream, Encoding.UTF8, BufferSize, true);
+        _openSheetStream = entry.Open();
+        _openSheetWriter = new StreamWriter(_openSheetStream, Encoding.UTF8, BufferSize, true);
 
         var stringBuilder = new StringBuilder(BufferSize);
         stringBuilder.Append(Internal.OpenXmlConstants.XmlDeclaration);
@@ -617,14 +834,15 @@ public sealed class ExcelWriter : IExcelWriter
 
             if (++batchCount >= RowBatchSize)
             {
-                await writer.WriteAsync(stringBuilder, cancellationToken).ConfigureAwait(false);
+                await _openSheetWriter.WriteAsync(stringBuilder, cancellationToken).ConfigureAwait(false);
                 stringBuilder.Clear();
                 batchCount = 0;
             }
         }
 
-        stringBuilder.Append(Internal.OpenXmlConstants.WorksheetEnd);
-        await writer.WriteAsync(stringBuilder, cancellationToken).ConfigureAwait(false);
+        await _openSheetWriter.WriteAsync(stringBuilder, cancellationToken).ConfigureAwait(false);
+        _openSheetRowIndex = rowIndex;
+        _openSheetColumns = columns;
     }
 
     /// <summary>
@@ -636,9 +854,11 @@ public sealed class ExcelWriter : IExcelWriter
     /// <param name="cancellationToken">取消令牌</param>
     private void WriteDictionarySheetInternal(IEnumerable<IDictionary<string, object?>> data, string sheetFileName, bool printHeader, CancellationToken cancellationToken)
     {
+        CloseOpenSheet();
+
         var entry = _zipArchive!.CreateEntry("xl/worksheets/" + sheetFileName, CompressionLevel.Fastest);
-        using var stream = entry.Open();
-        using var writer = new StreamWriter(stream, Encoding.UTF8, BufferSize, true);
+        _openSheetStream = entry.Open();
+        _openSheetWriter = new StreamWriter(_openSheetStream, Encoding.UTF8, BufferSize, true);
 
         var stringBuilder = new StringBuilder(BufferSize);
         stringBuilder.Append(Internal.OpenXmlConstants.XmlDeclaration);
@@ -681,14 +901,15 @@ public sealed class ExcelWriter : IExcelWriter
 
             if (++batchCount >= RowBatchSize)
             {
-                writer.Write(stringBuilder);
+                _openSheetWriter.Write(stringBuilder);
                 stringBuilder.Clear();
                 batchCount = 0;
             }
         }
 
-        stringBuilder.Append(Internal.OpenXmlConstants.WorksheetEnd);
-        writer.Write(stringBuilder);
+        _openSheetWriter.Write(stringBuilder);
+        _openSheetRowIndex = rowIndex;
+        _openSheetColumns = null;
     }
 
     /// <summary>
@@ -700,9 +921,11 @@ public sealed class ExcelWriter : IExcelWriter
     /// <param name="cancellationToken">取消令牌</param>
     private async ValueTask WriteDictionarySheetInternalAsync(IEnumerable<IDictionary<string, object?>> data, string sheetFileName, bool printHeader, CancellationToken cancellationToken)
     {
+        CloseOpenSheet();
+
         var entry = _zipArchive!.CreateEntry("xl/worksheets/" + sheetFileName, CompressionLevel.Fastest);
-        using var stream = entry.Open();
-        using var writer = new StreamWriter(stream, Encoding.UTF8, BufferSize, true);
+        _openSheetStream = entry.Open();
+        _openSheetWriter = new StreamWriter(_openSheetStream, Encoding.UTF8, BufferSize, true);
 
         var stringBuilder = new StringBuilder(BufferSize);
         stringBuilder.Append(Internal.OpenXmlConstants.XmlDeclaration);
@@ -745,14 +968,15 @@ public sealed class ExcelWriter : IExcelWriter
 
             if (++batchCount >= RowBatchSize)
             {
-                await writer.WriteAsync(stringBuilder, cancellationToken).ConfigureAwait(false);
+                await _openSheetWriter.WriteAsync(stringBuilder, cancellationToken).ConfigureAwait(false);
                 stringBuilder.Clear();
                 batchCount = 0;
             }
         }
 
-        stringBuilder.Append(Internal.OpenXmlConstants.WorksheetEnd);
-        await writer.WriteAsync(stringBuilder, cancellationToken).ConfigureAwait(false);
+        await _openSheetWriter.WriteAsync(stringBuilder, cancellationToken).ConfigureAwait(false);
+        _openSheetRowIndex = rowIndex;
+        _openSheetColumns = null;
     }
 
     /// <summary>
@@ -764,9 +988,11 @@ public sealed class ExcelWriter : IExcelWriter
     /// <param name="cancellationToken">取消令牌</param>
     private async ValueTask WriteDictionarySheetInternalAsync(IAsyncEnumerable<IDictionary<string, object?>> data, string sheetFileName, bool printHeader, CancellationToken cancellationToken)
     {
+        CloseOpenSheet();
+
         var entry = _zipArchive!.CreateEntry("xl/worksheets/" + sheetFileName, CompressionLevel.Fastest);
-        using var stream = entry.Open();
-        using var writer = new StreamWriter(stream, Encoding.UTF8, BufferSize, true);
+        _openSheetStream = entry.Open();
+        _openSheetWriter = new StreamWriter(_openSheetStream, Encoding.UTF8, BufferSize, true);
 
         var stringBuilder = new StringBuilder(BufferSize);
         stringBuilder.Append(Internal.OpenXmlConstants.XmlDeclaration);
@@ -807,14 +1033,15 @@ public sealed class ExcelWriter : IExcelWriter
 
             if (++batchCount >= RowBatchSize)
             {
-                await writer.WriteAsync(stringBuilder, cancellationToken).ConfigureAwait(false);
+                await _openSheetWriter.WriteAsync(stringBuilder, cancellationToken).ConfigureAwait(false);
                 stringBuilder.Clear();
                 batchCount = 0;
             }
         }
 
-        stringBuilder.Append(Internal.OpenXmlConstants.WorksheetEnd);
-        await writer.WriteAsync(stringBuilder, cancellationToken).ConfigureAwait(false);
+        await _openSheetWriter.WriteAsync(stringBuilder, cancellationToken).ConfigureAwait(false);
+        _openSheetRowIndex = rowIndex;
+        _openSheetColumns = null;
     }
 
     /// <summary>
@@ -826,9 +1053,11 @@ public sealed class ExcelWriter : IExcelWriter
     /// <param name="cancellationToken">取消令牌</param>
     private void WriteColumnsSheetInternal(IDictionary<string, IEnumerable<object?>> columns, string sheetFileName, bool printHeader, CancellationToken cancellationToken)
     {
+        CloseOpenSheet();
+
         var entry = _zipArchive!.CreateEntry("xl/worksheets/" + sheetFileName, CompressionLevel.Fastest);
-        using var stream = entry.Open();
-        using var writer = new StreamWriter(stream, Encoding.UTF8, BufferSize, true);
+        _openSheetStream = entry.Open();
+        _openSheetWriter = new StreamWriter(_openSheetStream, Encoding.UTF8, BufferSize, true);
 
         var stringBuilder = new StringBuilder(BufferSize);
         stringBuilder.Append(Internal.OpenXmlConstants.XmlDeclaration);
@@ -887,7 +1116,7 @@ public sealed class ExcelWriter : IExcelWriter
 
             if (++batchCount >= RowBatchSize)
             {
-                writer.Write(stringBuilder);
+                _openSheetWriter.Write(stringBuilder);
                 stringBuilder.Clear();
                 batchCount = 0;
             }
@@ -896,8 +1125,9 @@ public sealed class ExcelWriter : IExcelWriter
         foreach (var enumerator in enumerators)
             enumerator.Dispose();
 
-        stringBuilder.Append(Internal.OpenXmlConstants.WorksheetEnd);
-        writer.Write(stringBuilder);
+        _openSheetWriter.Write(stringBuilder);
+        _openSheetRowIndex = rowIndex;
+        _openSheetColumns = null;
     }
 
     /// <summary>
@@ -909,9 +1139,11 @@ public sealed class ExcelWriter : IExcelWriter
     /// <param name="cancellationToken">取消令牌</param>
     private async ValueTask WriteColumnsSheetInternalAsync(IDictionary<string, IEnumerable<object?>> columns, string sheetFileName, bool printHeader, CancellationToken cancellationToken)
     {
+        CloseOpenSheet();
+
         var entry = _zipArchive!.CreateEntry("xl/worksheets/" + sheetFileName, CompressionLevel.Fastest);
-        using var stream = entry.Open();
-        using var writer = new StreamWriter(stream, Encoding.UTF8, BufferSize, true);
+        _openSheetStream = entry.Open();
+        _openSheetWriter = new StreamWriter(_openSheetStream, Encoding.UTF8, BufferSize, true);
 
         var stringBuilder = new StringBuilder(BufferSize);
         stringBuilder.Append(Internal.OpenXmlConstants.XmlDeclaration);
@@ -970,7 +1202,7 @@ public sealed class ExcelWriter : IExcelWriter
 
             if (++batchCount >= RowBatchSize)
             {
-                await writer.WriteAsync(stringBuilder, cancellationToken).ConfigureAwait(false);
+                await _openSheetWriter.WriteAsync(stringBuilder, cancellationToken).ConfigureAwait(false);
                 stringBuilder.Clear();
                 batchCount = 0;
             }
@@ -979,8 +1211,9 @@ public sealed class ExcelWriter : IExcelWriter
         foreach (var enumerator in enumerators)
             enumerator.Dispose();
 
-        stringBuilder.Append(Internal.OpenXmlConstants.WorksheetEnd);
-        await writer.WriteAsync(stringBuilder, cancellationToken).ConfigureAwait(false);
+        await _openSheetWriter.WriteAsync(stringBuilder, cancellationToken).ConfigureAwait(false);
+        _openSheetRowIndex = rowIndex;
+        _openSheetColumns = null;
     }
 
     /// <summary>

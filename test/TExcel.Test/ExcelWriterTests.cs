@@ -495,6 +495,197 @@ public class ExcelWriterTests : IDisposable
 
     #endregion
 
+    #region AppendSheet 测试
+
+    [Fact]
+    public void AppendSheet_ShouldAppendDataToSameSheet()
+    {
+        var filePath = Path.Combine(_testDirectory, "append.xlsx");
+        var data1 = new List<TestModels.SimpleModel>
+        {
+            new() { Id = 1, Name = "第一批1", Age = 20 },
+            new() { Id = 2, Name = "第一批2", Age = 21 }
+        };
+        var data2 = new List<TestModels.SimpleModel>
+        {
+            new() { Id = 3, Name = "第二批1", Age = 22 },
+            new() { Id = 4, Name = "第二批2", Age = 23 }
+        };
+
+        using (var writer = Excel.CreateWriter(filePath))
+        {
+            writer.WriteSheet(data1, "合并数据");
+            writer.AppendSheet(data2);
+            writer.Complete();
+        }
+
+        var sheets = Excel.GetSheets(filePath);
+        Assert.Single(sheets);
+        Assert.Equal("合并数据", sheets[0].Name);
+
+        var result = Excel.Query<TestModels.SimpleModel>(filePath).ToList();
+        Assert.Equal(4, result.Count);
+        Assert.Equal("第一批1", result[0].Name);
+        Assert.Equal("第一批2", result[1].Name);
+        Assert.Equal("第二批1", result[2].Name);
+        Assert.Equal("第二批2", result[3].Name);
+    }
+
+    [Fact]
+    public void AppendSheet_MultipleAppends_ShouldWork()
+    {
+        var filePath = Path.Combine(_testDirectory, "append_multi.xlsx");
+
+        using (var writer = Excel.CreateWriter(filePath))
+        {
+            writer.WriteSheet(new List<TestModels.SimpleModel>
+            {
+                new() { Id = 1, Name = "批次1", Age = 10 }
+            }, "数据");
+
+            for (var i = 2; i <= 5; i++)
+            {
+                writer.AppendSheet(new List<TestModels.SimpleModel>
+                {
+                    new() { Id = i, Name = $"批次{i}", Age = 10 * i }
+                });
+            }
+
+            writer.Complete();
+        }
+
+        var result = Excel.Query<TestModels.SimpleModel>(filePath).ToList();
+        Assert.Equal(5, result.Count);
+        for (var i = 0; i < 5; i++)
+        {
+            Assert.Equal(i + 1, result[i].Id);
+            Assert.Equal($"批次{i + 1}", result[i].Name);
+        }
+    }
+
+    [Fact]
+    public async Task AppendSheetAsync_ShouldAppendDataToSameSheet()
+    {
+        var filePath = Path.Combine(_testDirectory, "append_async.xlsx");
+        var data1 = new List<TestModels.SimpleModel>
+        {
+            new() { Id = 1, Name = "异步1", Age = 20 }
+        };
+        var data2 = new List<TestModels.SimpleModel>
+        {
+            new() { Id = 2, Name = "异步2", Age = 25 }
+        };
+
+        using (var writer = Excel.CreateWriter(filePath))
+        {
+            await writer.WriteSheetAsync(data1, "异步合并");
+            await writer.AppendSheetAsync(data2);
+            await writer.CompleteAsync();
+        }
+
+        var result = (await Excel.QueryAsync<TestModels.SimpleModel>(filePath).ToListAsync());
+        Assert.Equal(2, result.Count);
+        Assert.Equal("异步1", result[0].Name);
+        Assert.Equal("异步2", result[1].Name);
+    }
+
+    [Fact]
+    public async Task AppendSheetAsync_WithAsyncEnumerable_ShouldAppendData()
+    {
+        var filePath = Path.Combine(_testDirectory, "append_async_enum.xlsx");
+
+        async IAsyncEnumerable<TestModels.SimpleModel> GetData(int startId, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct = default)
+        {
+            for (var i = 0; i < 3; i++)
+            {
+                ct.ThrowIfCancellationRequested();
+                await Task.Delay(1, ct);
+                yield return new TestModels.SimpleModel { Id = startId + i, Name = $"异步枚举{startId + i}", Age = 20 + i };
+            }
+        }
+
+        using (var writer = Excel.CreateWriter(filePath))
+        {
+            await writer.WriteSheetAsync(GetData(1), "异步枚举Sheet");
+            await writer.AppendSheetAsync(GetData(4));
+            await writer.CompleteAsync();
+        }
+
+        var result = (await Excel.QueryAsync<TestModels.SimpleModel>(filePath).ToListAsync());
+        Assert.Equal(6, result.Count);
+        Assert.Equal("异步枚举1", result[0].Name);
+        Assert.Equal("异步枚举4", result[3].Name);
+    }
+
+    [Fact]
+    public void AppendSheet_WithoutPriorWriteSheet_ShouldThrow()
+    {
+        var filePath = Path.Combine(_testDirectory, "append_no_sheet.xlsx");
+        var data = new List<TestModels.SimpleModel>
+        {
+            new() { Id = 1, Name = "Test", Age = 20 }
+        };
+
+        var writer = Excel.CreateWriter(filePath);
+        Assert.Throws<InvalidOperationException>(() => writer.AppendSheet(data));
+        writer.Dispose();
+    }
+
+    [Fact]
+    public void AppendSheet_AfterComplete_ShouldThrow()
+    {
+        var filePath = Path.Combine(_testDirectory, "append_after_complete.xlsx");
+        var data = new List<TestModels.SimpleModel>
+        {
+            new() { Id = 1, Name = "Test", Age = 20 }
+        };
+
+        var writer = Excel.CreateWriter(filePath);
+        writer.WriteSheet(data);
+        writer.Complete();
+
+        Assert.Throws<InvalidOperationException>(() => writer.AppendSheet(data));
+        writer.Dispose();
+    }
+
+    [Fact]
+    public void AppendSheet_ThenWriteNewSheet_ShouldClosePreviousAndCreateNew()
+    {
+        var filePath = Path.Combine(_testDirectory, "append_then_new_sheet.xlsx");
+
+        using (var writer = Excel.CreateWriter(filePath))
+        {
+            writer.WriteSheet(new List<TestModels.SimpleModel>
+            {
+                new() { Id = 1, Name = "Sheet1数据", Age = 20 }
+            }, "Sheet1");
+            writer.AppendSheet(new List<TestModels.SimpleModel>
+            {
+                new() { Id = 2, Name = "Sheet1追加", Age = 21 }
+            });
+
+            writer.WriteSheet(new List<TestModels.SimpleModel>
+            {
+                new() { Id = 3, Name = "Sheet2数据", Age = 22 }
+            }, "Sheet2");
+
+            writer.Complete();
+        }
+
+        var sheets = Excel.GetSheets(filePath);
+        Assert.Equal(2, sheets.Count);
+
+        var result1 = Excel.Query<TestModels.SimpleModel>(filePath, "Sheet1").ToList();
+        Assert.Equal(2, result1.Count);
+        Assert.Equal("Sheet1追加", result1[1].Name);
+
+        var result2 = Excel.Query<TestModels.SimpleModel>(filePath, "Sheet2").ToList();
+        Assert.Single(result2);
+        Assert.Equal("Sheet2数据", result2[0].Name);
+    }
+
+    #endregion
+
     #region 异常测试
 
     [Fact]

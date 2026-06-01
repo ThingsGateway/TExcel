@@ -48,6 +48,32 @@ public interface IExcelWriter : IDisposable, IAsyncDisposable
     ValueTask WriteSheetAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T>(IAsyncEnumerable<T> data, string sheetName = "Sheet1", bool printHeader = true, CancellationToken cancellationToken = default) where T : class;
 
     /// <summary>
+    /// 追加实体数据到最近写入的 Sheet（不写入列头）
+    /// </summary>
+    /// <typeparam name="T">实体类型</typeparam>
+    /// <param name="data">实体数据列表</param>
+    /// <param name="cancellationToken">取消令牌</param>
+    void AppendSheet<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T>(IEnumerable<T> data, CancellationToken cancellationToken = default) where T : class;
+
+    /// <summary>
+    /// 异步追加实体数据到最近写入的 Sheet（不写入列头）
+    /// </summary>
+    /// <typeparam name="T">实体类型</typeparam>
+    /// <param name="data">实体数据列表</param>
+    /// <param name="cancellationToken">取消令牌</param>
+    /// <returns>表示异步操作的任务</returns>
+    ValueTask AppendSheetAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T>(IEnumerable<T> data, CancellationToken cancellationToken = default) where T : class;
+
+    /// <summary>
+    /// 异步追加异步枚举实体数据到最近写入的 Sheet（不写入列头）
+    /// </summary>
+    /// <typeparam name="T">实体类型</typeparam>
+    /// <param name="data">异步枚举实体数据</param>
+    /// <param name="cancellationToken">取消令牌</param>
+    /// <returns>表示异步操作的任务</returns>
+    ValueTask AppendSheetAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T>(IAsyncEnumerable<T> data, CancellationToken cancellationToken = default) where T : class;
+
+    /// <summary>
     /// 写入字典列表到指定的 Sheet
     /// </summary>
     /// <param name="data">字典数据列表，键为列名，值为单元格值</param>
