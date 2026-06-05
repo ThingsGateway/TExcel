@@ -24,8 +24,9 @@ public interface IExcelReader : IDisposable, IAsyncDisposable
     /// <summary>
     /// 异步获取 Excel 文件中的所有 Sheet 信息
     /// </summary>
+    /// <param name="cancellationToken">取消令牌</param>
     /// <returns>Sheet 信息列表</returns>
-    ValueTask<IReadOnlyList<SheetInfo>> GetSheetsAsync();
+    ValueTask<IReadOnlyList<SheetInfo>> GetSheetsAsync(CancellationToken cancellationToken = default);
 
     /// <summary>
     /// 读取指定 Sheet 的数据为实体列表

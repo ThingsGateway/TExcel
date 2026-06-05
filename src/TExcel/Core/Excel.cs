@@ -423,7 +423,7 @@ public static partial class Excel
     /// <returns>Sheet 信息列表</returns>
     public static IReadOnlyList<SheetInfo> GetSheets(Stream stream)
     {
-        using var reader = new ExcelReader(stream);
+        using var reader = new ExcelReader(stream, leaveOpen: true);
         return reader.GetSheets();
     }
 
@@ -436,7 +436,7 @@ public static partial class Excel
     public static async ValueTask<IReadOnlyList<SheetInfo>> GetSheetsAsync(string path, CancellationToken cancellationToken = default)
     {
         using var reader = new ExcelReader(path);
-        return await reader.GetSheetsAsync().ConfigureAwait(false);
+        return await reader.GetSheetsAsync(cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -447,8 +447,8 @@ public static partial class Excel
     /// <returns>Sheet 信息列表</returns>
     public static async ValueTask<IReadOnlyList<SheetInfo>> GetSheetsAsync(Stream stream, CancellationToken cancellationToken = default)
     {
-        using var reader = new ExcelReader(stream);
-        return await reader.GetSheetsAsync().ConfigureAwait(false);
+        using var reader = new ExcelReader(stream, leaveOpen: true);
+        return await reader.GetSheetsAsync(cancellationToken).ConfigureAwait(false);
     }
 
     #endregion

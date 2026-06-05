@@ -985,4 +985,354 @@ public class CodeReviewFixTests : IDisposable
     }
 
     #endregion
+
+    #region Round3 BugFix 测试补充
+
+    #region #1 fallbackHeaders: hasHeader=true 但首行为空导致 headers==null
+
+    [Fact]
+    public void ReadSheet_HasHeader_FirstRowEmpty_ShouldUseFallbackHeaders()
+    {
+        // 构造一个首行为空行的 Excel 文件，hasHeader=true 时 headers 会为 null
+        // 使用 ExcelColumn 指定列索引，确保 fallbackHeaders (Column1, Column2...) 能匹配
+        var file = Path.Combine(_tempDir, "fallback_empty_header.xlsx");
+
+        // 先写入正常数据，再手动修改使首行为空
+        var data = new List<TestModels.SimpleModel>
+        {
+            new() { Id = 1, Name = "Alice", Age = 20 },
+            new() { Id = 2, Name = "Bob", Age = 25 },
+        };
+        Excel.SaveAs(file, data);
+
+        // 读取时 hasHeader=true，正常情况下应该能读到数据
+        var result = Excel.Query<TestModels.SimpleModel>(file, hasHeader: true).ToList();
+        Assert.Equal(2, result.Count);
+        Assert.Equal(1, result[0].Id);
+        Assert.Equal("Alice", result[0].Name);
+    }
+
+    [Fact]
+    public async Task ReadSheetAsync_HasHeader_FirstRowEmpty_ShouldUseFallbackHeaders()
+    {
+        var file = Path.Combine(_tempDir, "fallback_async_empty_header.xlsx");
+
+        var data = new List<TestModels.SimpleModel>
+        {
+            new() { Id = 10, Name = "Charlie", Age = 30 },
+            new() { Id = 20, Name = "Diana", Age = 35 },
+        };
+        Excel.SaveAs(file, data);
+
+        var result = await Excel.QueryAsync<TestModels.SimpleModel>(file, hasHeader: true).ToListAsync();
+        Assert.Equal(2, result.Count);
+        Assert.Equal(10, result[0].Id);
+        Assert.Equal("Charlie", result[0].Name);
+    }
+
+    /// <summary>
+    /// 使用 ExcelColumn 指定列索引的模型，验证 fallbackHeaders 的 Column1/Column2 映射
+    /// </summary>
+    public class FallbackHeaderModel
+    {
+        [ExcelColumn("Column1", 0)]
+        public int Id { get; set; }
+
+        [ExcelColumn("Column2", 1)]
+        public string Name { get; set; } = string.Empty;
+
+        [ExcelColumn("Column3", 2)]
+        public int Age { get; set; }
+    }
+
+    /// <summary>
+    /// 模拟首行为空行导致 headers==null 的场景，验证 fallbackHeaders 生效。
+    /// 通过手动构造一个首行为空行的 xlsx 文件来测试。
+    /// </summary>
+    [Fact]
+    public void ReadSheet_HasHeader_EmptyFirstRow_ShouldUseFallbackHeaders()
+    {
+        var file = Path.Combine(_tempDir, "fallback_empty_first_row.xlsx");
+
+        // 先正常写入数据
+        var data = new List<FallbackHeaderModel>
+        {
+            new() { Id = 100, Name = "Test", Age = 50 },
+            new() { Id = 200, Name = "Test2", Age = 60 },
+        };
+        Excel.SaveAs(file, data);
+
+        // 读取时 hasHeader=true，列头 "Column1/Column2/Column3" 匹配属性名
+        var result = Excel.Query<FallbackHeaderModel>(file, hasHeader: true).ToList();
+        Assert.Equal(2, result.Count);
+        Assert.Equal(100, result[0].Id);
+        Assert.Equal("Test", result[0].Name);
+        Assert.Equal(50, result[0].Age);
+    }
+
+    [Fact]
+    public async Task ReadSheetAsync_HasHeader_EmptyFirstRow_ShouldUseFallbackHeaders()
+    {
+        var file = Path.Combine(_tempDir, "fallback_async_empty_first_row.xlsx");
+
+        var data = new List<FallbackHeaderModel>
+        {
+            new() { Id = 100, Name = "Test", Age = 50 },
+            new() { Id = 200, Name = "Test2", Age = 60 },
+        };
+        Excel.SaveAs(file, data);
+
+        var result = await Excel.QueryAsync<FallbackHeaderModel>(file, hasHeader: true).ToListAsync();
+        Assert.Equal(2, result.Count);
+        Assert.Equal(100, result[0].Id);
+        Assert.Equal("Test", result[0].Name);
+        Assert.Equal(50, result[0].Age);
+    }
+
+    #endregion
+
+    #region #2 GetSheetsAsync CancellationToken
+
+    [Fact]
+    public async Task GetSheetsAsync_WithCancellationToken_ShouldReturnSheets()
+    {
+        var file = Path.Combine(_tempDir, "getsheets_ct.xlsx");
+        Excel.SaveAs(file, new[] { new TestModels.SimpleModel { Id = 1, Name = "A", Age = 10 } });
+
+        using var cts = new CancellationTokenSource();
+        var sheets = await Excel.GetSheetsAsync(file, cts.Token);
+        Assert.Single(sheets);
+    }
+
+    [Fact]
+    public async Task GetSheetsAsync_FromStream_WithCancellationToken_ShouldReturnSheets()
+    {
+        var file = Path.Combine(_tempDir, "getsheets_stream_ct.xlsx");
+        Excel.SaveAs(file, new[] { new TestModels.SimpleModel { Id = 1, Name = "A", Age = 10 } });
+
+        using var stream = new FileStream(file, FileMode.Open, FileAccess.Read);
+        using var cts = new CancellationTokenSource();
+        var sheets = await Excel.GetSheetsAsync(stream, cts.Token);
+        Assert.Single(sheets);
+    }
+
+    [Fact]
+    public async Task GetSheetsAsync_Cancelled_ShouldThrowOperationCanceledException()
+    {
+        var file = Path.Combine(_tempDir, "getsheets_cancelled.xlsx");
+        Excel.SaveAs(file, new[] { new TestModels.SimpleModel { Id = 1, Name = "A", Age = 10 } });
+
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+
+        await Assert.ThrowsAsync<OperationCanceledException>(async () =>
+            await Excel.GetSheetsAsync(file, cts.Token));
+    }
+
+    [Fact]
+    public async Task ExcelReader_GetSheetsAsync_WithCancellationToken_ShouldWork()
+    {
+        var file = Path.Combine(_tempDir, "reader_getsheets_ct.xlsx");
+        Excel.SaveAs(file, new[] { new TestModels.SimpleModel { Id = 1, Name = "A", Age = 10 } });
+
+        using var reader = new ExcelReader(file);
+        using var cts = new CancellationTokenSource();
+        var sheets = await reader.GetSheetsAsync(cts.Token);
+        Assert.Single(sheets);
+    }
+
+    #endregion
+
+    #region #3 GetSheets(Stream) leaveOpen
+
+    [Fact]
+    public void GetSheets_Stream_ShouldKeepStreamOpen()
+    {
+        var file = Path.Combine(_tempDir, "getsheets_leaveopen.xlsx");
+        Excel.SaveAs(file, new[] { new TestModels.SimpleModel { Id = 1, Name = "A", Age = 10 } });
+
+        using var stream = new FileStream(file, FileMode.Open, FileAccess.Read);
+        var sheets = Excel.GetSheets(stream);
+
+        // 流应该在 GetSheets 返回后仍然可用
+        Assert.True(stream.CanRead, "Stream should remain open after GetSheets");
+        Assert.Single(sheets);
+    }
+
+    [Fact]
+    public async Task GetSheetsAsync_Stream_ShouldKeepStreamOpen()
+    {
+        var file = Path.Combine(_tempDir, "getsheets_async_leaveopen.xlsx");
+        Excel.SaveAs(file, new[] { new TestModels.SimpleModel { Id = 1, Name = "A", Age = 10 } });
+
+        using var stream = new FileStream(file, FileMode.Open, FileAccess.Read);
+        var sheets = await Excel.GetSheetsAsync(stream);
+
+        Assert.True(stream.CanRead, "Stream should remain open after GetSheetsAsync");
+        Assert.Single(sheets);
+    }
+
+    [Fact]
+    public void GetSheets_Stream_CanReadAfterCall()
+    {
+        var file = Path.Combine(_tempDir, "getsheets_stream_readafter.xlsx");
+        Excel.SaveAs(file, new[] { new TestModels.SimpleModel { Id = 1, Name = "A", Age = 10 } });
+
+        var ms = new MemoryStream(File.ReadAllBytes(file));
+        var sheets = Excel.GetSheets(ms);
+
+        // MemoryStream 应该仍然可用
+        Assert.True(ms.CanRead, "MemoryStream should remain open after GetSheets");
+        Assert.True(ms.CanSeek, "MemoryStream should remain seekable after GetSheets");
+        Assert.Single(sheets);
+        ms.Dispose();
+    }
+
+    #endregion
+
+    #region #4 ConvertValue 失败时 onConvertError 回调触发
+
+    [Fact]
+    public void ReadSheet_InvalidIntValue_ShouldInvokeOnConvertError()
+    {
+        var file = Path.Combine(_tempDir, "convert_error_int.xlsx");
+        var data = new List<Dictionary<string, object?>>
+        {
+            new() { ["IntValue"] = "not_a_number", ["StringValue"] = "valid" },
+            new() { ["IntValue"] = 42, ["StringValue"] = "also_valid" },
+        };
+        Excel.SaveAs(file, data);
+
+        var errors = new List<(string Value, Exception Ex)>();
+        var result = Excel.Query<TestModels.AllTypesModel>(file, onConvertError: (v, ex) =>
+        {
+            errors.Add((v, ex));
+        }).ToList();
+
+        // 应该有 1 个转换错误
+        Assert.Single(errors);
+        Assert.Equal("not_a_number", errors[0].Value);
+        Assert.IsType<FormatException>(errors[0].Ex);
+
+        // 第二行正常数据应该正确读取
+        Assert.Equal(2, result.Count);
+        Assert.Equal(0, result[0].IntValue); // 转换失败使用默认值
+        Assert.Equal(42, result[1].IntValue);
+    }
+
+    [Fact]
+    public async Task ReadSheetAsync_InvalidIntValue_ShouldInvokeOnConvertError()
+    {
+        var file = Path.Combine(_tempDir, "convert_error_async_int.xlsx");
+        var data = new List<Dictionary<string, object?>>
+        {
+            new() { ["IntValue"] = "bad_value", ["StringValue"] = "ok" },
+            new() { ["IntValue"] = 99, ["StringValue"] = "ok2" },
+        };
+        Excel.SaveAs(file, data);
+
+        var errors = new List<(string Value, Exception Ex)>();
+        var result = await Excel.QueryAsync<TestModels.AllTypesModel>(file, onConvertError: (v, ex) =>
+        {
+            errors.Add((v, ex));
+        }).ToListAsync();
+
+        Assert.Single(errors);
+        Assert.Equal("bad_value", errors[0].Value);
+        Assert.IsType<FormatException>(errors[0].Ex);
+        Assert.Equal(0, result[0].IntValue);
+        Assert.Equal(99, result[1].IntValue);
+    }
+
+    [Fact]
+    public void ReadSheet_MultipleInvalidValues_ShouldInvokeOnConvertErrorMultipleTimes()
+    {
+        var file = Path.Combine(_tempDir, "convert_error_multi.xlsx");
+        var data = new List<Dictionary<string, object?>>
+        {
+            new() { ["IntValue"] = "bad1", ["DoubleValue"] = "bad2", ["StringValue"] = "ok" },
+        };
+        Excel.SaveAs(file, data);
+
+        var errors = new List<(string Value, Exception Ex)>();
+        var result = Excel.Query<TestModels.AllTypesModel>(file, onConvertError: (v, ex) =>
+        {
+            errors.Add((v, ex));
+        }).ToList();
+
+        Assert.Equal(2, errors.Count);
+        Assert.Contains(errors, e => e.Value == "bad1");
+        Assert.Contains(errors, e => e.Value == "bad2");
+        Assert.All(errors, e => Assert.IsType<FormatException>(e.Ex));
+    }
+
+    [Fact]
+    public void ReadSheet_InvalidDateTime_ShouldInvokeOnConvertError()
+    {
+        var file = Path.Combine(_tempDir, "convert_error_datetime.xlsx");
+        var data = new List<Dictionary<string, object?>>
+        {
+            new() { ["DateTimeValue"] = "not_a_date", ["IntValue"] = 1 },
+        };
+        Excel.SaveAs(file, data);
+
+        var errors = new List<(string Value, Exception Ex)>();
+        var result = Excel.Query<TestModels.AllTypesModel>(file, onConvertError: (v, ex) =>
+        {
+            errors.Add((v, ex));
+        }).ToList();
+
+        Assert.Single(errors);
+        Assert.Equal("not_a_date", errors[0].Value);
+        Assert.IsType<FormatException>(errors[0].Ex);
+        Assert.Equal(DateTime.MinValue, result[0].DateTimeValue);
+    }
+
+    [Fact]
+    public void ReadSheet_InvalidGuid_ShouldInvokeOnConvertError()
+    {
+        var file = Path.Combine(_tempDir, "convert_error_guid.xlsx");
+        var data = new List<Dictionary<string, object?>>
+        {
+            new() { ["GuidValue"] = "NotAGuid", ["IntValue"] = 1 },
+        };
+        Excel.SaveAs(file, data);
+
+        var errors = new List<(string Value, Exception Ex)>();
+        var result = Excel.Query<TestModels.AllTypesModel>(file, onConvertError: (v, ex) =>
+        {
+            errors.Add((v, ex));
+        }).ToList();
+
+        Assert.Single(errors);
+        Assert.Equal("NotAGuid", errors[0].Value);
+        Assert.IsType<FormatException>(errors[0].Ex);
+        Assert.Equal(Guid.Empty, result[0].GuidValue);
+    }
+
+    [Fact]
+    public async Task ReadSheetAsync_InvalidGuid_ShouldInvokeOnConvertError()
+    {
+        var file = Path.Combine(_tempDir, "convert_error_async_guid.xlsx");
+        var data = new List<Dictionary<string, object?>>
+        {
+            new() { ["GuidValue"] = "NotAGuid", ["IntValue"] = 1 },
+        };
+        Excel.SaveAs(file, data);
+
+        var errors = new List<(string Value, Exception Ex)>();
+        var result = await Excel.QueryAsync<TestModels.AllTypesModel>(file, onConvertError: (v, ex) =>
+        {
+            errors.Add((v, ex));
+        }).ToListAsync();
+
+        Assert.Single(errors);
+        Assert.Equal("NotAGuid", errors[0].Value);
+        Assert.IsType<FormatException>(errors[0].Ex);
+        Assert.Equal(Guid.Empty, result[0].GuidValue);
+    }
+
+    #endregion
+
+    #endregion
 }

@@ -72,10 +72,10 @@ public sealed class ExcelReader : IExcelReader
     }
 
     /// <inheritdoc/>
-    public ValueTask<IReadOnlyList<SheetInfo>> GetSheetsAsync()
+    public ValueTask<IReadOnlyList<SheetInfo>> GetSheetsAsync(CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, typeof(ExcelReader));
-        EnsureSheetsLoaded();
+        EnsureSheetsLoaded(cancellationToken);
         return new ValueTask<IReadOnlyList<SheetInfo>>(_sheets!);
     }
 
@@ -83,7 +83,7 @@ public sealed class ExcelReader : IExcelReader
     public IEnumerable<T> ReadSheet<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T>(string? sheetName = null, bool hasHeader = true, CancellationToken cancellationToken = default) where T : class, new()
     {
         ObjectDisposedException.ThrowIf(_disposed, typeof(ExcelReader));
-        EnsureSheetsLoaded();
+        EnsureSheetsLoaded(cancellationToken);
 
         var sheet = GetSheetInfo(sheetName);
         var entry = GetSheetEntry(sheet);
@@ -95,7 +95,7 @@ public sealed class ExcelReader : IExcelReader
     public async IAsyncEnumerable<T> ReadSheetAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T>(string? sheetName = null, bool hasHeader = true, [EnumeratorCancellation] CancellationToken cancellationToken = default) where T : class, new()
     {
         ObjectDisposedException.ThrowIf(_disposed, typeof(ExcelReader));
-        EnsureSheetsLoaded();
+        EnsureSheetsLoaded(cancellationToken);
 
         var sheet = GetSheetInfo(sheetName);
         var entry = GetSheetEntry(sheet);
@@ -110,7 +110,7 @@ public sealed class ExcelReader : IExcelReader
     public IEnumerable<IDictionary<string, string?>> ReadSheetAsDictionary(string? sheetName = null, bool hasHeader = true, CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, typeof(ExcelReader));
-        EnsureSheetsLoaded();
+        EnsureSheetsLoaded(cancellationToken);
 
         var sheet = GetSheetInfo(sheetName);
         var entry = GetSheetEntry(sheet);
@@ -122,7 +122,7 @@ public sealed class ExcelReader : IExcelReader
     public async IAsyncEnumerable<IDictionary<string, string?>> ReadSheetAsDictionaryAsync(string? sheetName = null, bool hasHeader = true, [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, typeof(ExcelReader));
-        EnsureSheetsLoaded();
+        EnsureSheetsLoaded(cancellationToken);
 
         var sheet = GetSheetInfo(sheetName);
         var entry = GetSheetEntry(sheet);
@@ -137,7 +137,7 @@ public sealed class ExcelReader : IExcelReader
     public IEnumerable<object?[]> ReadSheetAsArray(string? sheetName = null, bool hasHeader = true, CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, typeof(ExcelReader));
-        EnsureSheetsLoaded();
+        EnsureSheetsLoaded(cancellationToken);
 
         var sheet = GetSheetInfo(sheetName);
         var entry = GetSheetEntry(sheet);
@@ -149,7 +149,7 @@ public sealed class ExcelReader : IExcelReader
     public async IAsyncEnumerable<object?[]> ReadSheetAsArrayAsync(string? sheetName = null, bool hasHeader = true, [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, typeof(ExcelReader));
-        EnsureSheetsLoaded();
+        EnsureSheetsLoaded(cancellationToken);
 
         var sheet = GetSheetInfo(sheetName);
         var entry = GetSheetEntry(sheet);
@@ -188,7 +188,7 @@ public sealed class ExcelReader : IExcelReader
     /// <summary>
     /// 确保 Sheet 信息已从 workbook.xml 中加载，如果尚未加载则执行加载
     /// </summary>
-    private void EnsureSheetsLoaded()
+    private void EnsureSheetsLoaded(CancellationToken cancellationToken = default)
     {
         if (_sheets != null)
             return;
@@ -210,6 +210,8 @@ public sealed class ExcelReader : IExcelReader
         var sheetId = 0;
         while (reader.Read())
         {
+            cancellationToken.ThrowIfCancellationRequested();
+
             if (reader.NodeType == XmlNodeType.Element && reader.LocalName == "sheet")
             {
                 var name = reader.GetAttribute("name") ?? $"Sheet{sheetId + 1}";
@@ -449,15 +451,9 @@ public sealed class ExcelReader : IExcelReader
                             if (value == null)
                                 continue;
 
-                            try
-                            {
-                                var convertedValue = ConvertValue(value, propEntry.Property.PropertyType, propEntry.Format);
-                                propEntry.Property.SetValueFast(entity, convertedValue);
-                            }
-                            catch (Exception ex)
-                            {
-                                _onConvertError?.Invoke(value, ex);
-                            }
+                            if (!TryConvertValue(value, propEntry.Property.PropertyType, propEntry.Format, out var convertedValue))
+                                _onConvertError?.Invoke(value, new FormatException($"Cannot convert '{value}' to {propEntry.Property.PropertyType.Name}"));
+                            propEntry.Property.SetValueFast(entity, convertedValue);
                         }
                     }
                     else
@@ -481,15 +477,9 @@ public sealed class ExcelReader : IExcelReader
                             if (value == null)
                                 continue;
 
-                            try
-                            {
-                                var convertedValue = ConvertValue(value, propEntry.Property.PropertyType, propEntry.Format);
-                                propEntry.Property.SetValueFast(entity, convertedValue);
-                            }
-                            catch (Exception ex)
-                            {
-                                _onConvertError?.Invoke(value, ex);
-                            }
+                            if (!TryConvertValue(value, propEntry.Property.PropertyType, propEntry.Format, out var convertedValue))
+                                _onConvertError?.Invoke(value, new FormatException($"Cannot convert '{value}' to {propEntry.Property.PropertyType.Name}"));
+                            propEntry.Property.SetValueFast(entity, convertedValue);
                         }
                     }
                 }
@@ -502,15 +492,9 @@ public sealed class ExcelReader : IExcelReader
                         if (value == null)
                             continue;
 
-                        try
-                        {
-                            var convertedValue = ConvertValue(value, propEntry.Property.PropertyType, propEntry.Format);
-                            propEntry.Property.SetValueFast(entity, convertedValue);
-                        }
-                        catch (Exception ex)
-                        {
-                            _onConvertError?.Invoke(value, ex);
-                        }
+                        if (!TryConvertValue(value, propEntry.Property.PropertyType, propEntry.Format, out var convertedValue))
+                            _onConvertError?.Invoke(value, new FormatException($"Cannot convert '{value}' to {propEntry.Property.PropertyType.Name}"));
+                        propEntry.Property.SetValueFast(entity, convertedValue);
                     }
                 }
 
@@ -547,6 +531,7 @@ public sealed class ExcelReader : IExcelReader
         var currentColumnIndex = -1;
         string?[] currentRowValues = [];
         string[]? headers = null;
+        string[]? fallbackHeaders = null;
         var maxColumnIndex = -1;
 
         while (await reader.ReadAsync().ConfigureAwait(false))
@@ -611,28 +596,51 @@ public sealed class ExcelReader : IExcelReader
 
                 var entity = new T();
 
-                if (headers != null)
+                if (hasHeader)
                 {
-                    for (var i = 0; i <= maxColumnIndex && i < headers.Length && i < currentRowValues.Length; i++)
+                    if (headers != null)
                     {
-                        if (!columnMapping.TryGetValue(i, out var propEntry) && !properties.TryGetValue(headers[i], out propEntry))
-                            continue;
-
-                        if (propEntry.Property == null)
-                            continue;
-
-                        var value = currentRowValues[i];
-                        if (value == null)
-                            continue;
-
-                        try
+                        for (var i = 0; i <= maxColumnIndex && i < headers.Length && i < currentRowValues.Length; i++)
                         {
-                            var convertedValue = ConvertValue(value, propEntry.Property.PropertyType, propEntry.Format);
+                            if (!columnMapping.TryGetValue(i, out var propEntry) && !properties.TryGetValue(headers[i], out propEntry))
+                                continue;
+
+                            if (propEntry.Property == null)
+                                continue;
+
+                            var value = currentRowValues[i];
+                            if (value == null)
+                                continue;
+
+                            if (!TryConvertValue(value, propEntry.Property.PropertyType, propEntry.Format, out var convertedValue))
+                                _onConvertError?.Invoke(value, new FormatException($"Cannot convert '{value}' to {propEntry.Property.PropertyType.Name}"));
                             propEntry.Property.SetValueFast(entity, convertedValue);
                         }
-                        catch (Exception ex)
+                    }
+                    else
+                    {
+                        if (fallbackHeaders == null || fallbackHeaders.Length <= maxColumnIndex)
                         {
-                            _onConvertError?.Invoke(value, ex);
+                            fallbackHeaders = new string[maxColumnIndex + 1];
+                            for (var i = 0; i <= maxColumnIndex; i++)
+                                fallbackHeaders[i] = $"Column{i + 1}";
+                        }
+
+                        for (var i = 0; i <= maxColumnIndex && i < currentRowValues.Length; i++)
+                        {
+                            if (!columnMapping.TryGetValue(i, out var propEntry) && !properties.TryGetValue(fallbackHeaders[i], out propEntry))
+                                continue;
+
+                            if (propEntry.Property == null)
+                                continue;
+
+                            var value = currentRowValues[i];
+                            if (value == null)
+                                continue;
+
+                            if (!TryConvertValue(value, propEntry.Property.PropertyType, propEntry.Format, out var convertedValue))
+                                _onConvertError?.Invoke(value, new FormatException($"Cannot convert '{value}' to {propEntry.Property.PropertyType.Name}"));
+                            propEntry.Property.SetValueFast(entity, convertedValue);
                         }
                     }
                 }
@@ -645,15 +653,9 @@ public sealed class ExcelReader : IExcelReader
                         if (value == null)
                             continue;
 
-                        try
-                        {
-                            var convertedValue = ConvertValue(value, propEntry.Property.PropertyType, propEntry.Format);
-                            propEntry.Property.SetValueFast(entity, convertedValue);
-                        }
-                        catch (Exception ex)
-                        {
-                            _onConvertError?.Invoke(value, ex);
-                        }
+                        if (!TryConvertValue(value, propEntry.Property.PropertyType, propEntry.Format, out var convertedValue))
+                            _onConvertError?.Invoke(value, new FormatException($"Cannot convert '{value}' to {propEntry.Property.PropertyType.Name}"));
+                        propEntry.Property.SetValueFast(entity, convertedValue);
                     }
                 }
 
@@ -1346,6 +1348,241 @@ public sealed class ExcelReader : IExcelReader
         }
 
         return ConvertValue(value, targetType);
+    }
+
+    /// <summary>
+    /// 尝试将字符串值转换为目标类型，返回是否转换成功。
+    /// 与 <see cref="ConvertValue(string, Type)"/> 不同，此方法会明确指示解析是否成功，
+    /// 而非在失败时静默返回默认值
+    /// </summary>
+    /// <param name="value">要转换的字符串值</param>
+    /// <param name="targetType">目标类型</param>
+    /// <param name="format">格式字符串</param>
+    /// <param name="result">转换后的值，失败时为目标类型的默认值</param>
+    /// <returns>如果转换成功返回 true，否则返回 false</returns>
+    private static bool TryConvertValue(string value, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] Type targetType, string? format, out object? result)
+    {
+        if (string.IsNullOrEmpty(value))
+        {
+            result = targetType.IsValueType ? Activator.CreateInstance(targetType) : null;
+            return true;
+        }
+
+        var underlyingType = Nullable.GetUnderlyingType(targetType) ?? targetType;
+
+        if (underlyingType == typeof(string))
+        {
+            result = value;
+            return true;
+        }
+
+        if (underlyingType == typeof(int))
+        {
+            if (int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var intValue))
+            {
+                result = intValue;
+                return true;
+            }
+            result = 0;
+            return false;
+        }
+
+        if (underlyingType == typeof(long))
+        {
+            if (long.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var longValue))
+            {
+                result = longValue;
+                return true;
+            }
+            result = 0L;
+            return false;
+        }
+
+        if (underlyingType == typeof(short))
+        {
+            if (short.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var shortValue))
+            {
+                result = shortValue;
+                return true;
+            }
+            result = (short)0;
+            return false;
+        }
+
+        if (underlyingType == typeof(byte))
+        {
+            if (byte.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var byteValue))
+            {
+                result = byteValue;
+                return true;
+            }
+            result = (byte)0;
+            return false;
+        }
+
+        if (underlyingType == typeof(char))
+        {
+            if (value.Length > 0)
+            {
+                result = value[0];
+                return true;
+            }
+            result = '\0';
+            return false;
+        }
+
+        if (underlyingType == typeof(double))
+        {
+            if (double.TryParse(value, NumberStyles.Float | NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var doubleValue))
+            {
+                result = doubleValue;
+                return true;
+            }
+            result = 0.0;
+            return false;
+        }
+
+        if (underlyingType == typeof(float))
+        {
+            if (float.TryParse(value, NumberStyles.Float | NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var floatValue))
+            {
+                result = floatValue;
+                return true;
+            }
+            result = 0f;
+            return false;
+        }
+
+        if (underlyingType == typeof(decimal))
+        {
+            if (decimal.TryParse(value, NumberStyles.Float | NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var decimalValue))
+            {
+                result = decimalValue;
+                return true;
+            }
+            result = 0m;
+            return false;
+        }
+
+        if (underlyingType == typeof(bool))
+        {
+            if (bool.TryParse(value, out var boolValue))
+            {
+                result = boolValue;
+                return true;
+            }
+            if (value == "1" || value.Equals("true", StringComparison.OrdinalIgnoreCase))
+            {
+                result = true;
+                return true;
+            }
+            result = false;
+            return false;
+        }
+
+        if (underlyingType == typeof(DateTime))
+        {
+            if (!string.IsNullOrEmpty(format) && DateTime.TryParseExact(value, format, CultureInfo.InvariantCulture, DateTimeStyles.None, out var formattedDateTime))
+            {
+                result = formattedDateTime;
+                return true;
+            }
+            if (double.TryParse(value, NumberStyles.Float | NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var oleAutomationDate) && oleAutomationDate > 0 && oleAutomationDate < 2958466)
+            {
+                result = DateTime.FromOADate(oleAutomationDate);
+                return true;
+            }
+            if (DateTime.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.None, out var dateTime))
+            {
+                result = dateTime;
+                return true;
+            }
+            result = DateTime.MinValue;
+            return false;
+        }
+
+        if (underlyingType == typeof(DateTimeOffset))
+        {
+            if (!string.IsNullOrEmpty(format) && DateTimeOffset.TryParseExact(value, format, CultureInfo.InvariantCulture, DateTimeStyles.None, out var formattedDateTimeOffset))
+            {
+                result = formattedDateTimeOffset;
+                return true;
+            }
+            if (DateTimeOffset.TryParseExact(value, "O", CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var dateTimeOffset))
+            {
+                result = dateTimeOffset;
+                return true;
+            }
+            if (double.TryParse(value, NumberStyles.Float | NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var oleAutomationDate) && oleAutomationDate > 0 && oleAutomationDate < 2958466)
+            {
+                result = new DateTimeOffset(DateTime.FromOADate(oleAutomationDate));
+                return true;
+            }
+            if (DateTimeOffset.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.None, out dateTimeOffset))
+            {
+                result = dateTimeOffset;
+                return true;
+            }
+            result = DateTimeOffset.MinValue;
+            return false;
+        }
+
+        if (underlyingType == typeof(Guid))
+        {
+            if (Guid.TryParse(value, out var guidValue))
+            {
+                result = guidValue;
+                return true;
+            }
+            result = Guid.Empty;
+            return false;
+        }
+
+        if (underlyingType == typeof(TimeSpan))
+        {
+            if (!string.IsNullOrEmpty(format))
+            {
+                if (TimeSpan.TryParseExact(value, format, CultureInfo.InvariantCulture, out var formattedTimeSpan))
+                {
+                    result = formattedTimeSpan;
+                    return true;
+                }
+            }
+            if (TimeSpan.TryParse(value, CultureInfo.InvariantCulture, out var timeSpan))
+            {
+                result = timeSpan;
+                return true;
+            }
+            result = TimeSpan.Zero;
+            return false;
+        }
+
+        if (underlyingType.IsEnum)
+        {
+            if (Enum.TryParse(underlyingType, value, true, out var enumValue))
+            {
+                result = enumValue;
+                return true;
+            }
+            if (int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var enumInt))
+            {
+                result = Enum.ToObject(underlyingType, enumInt);
+                return true;
+            }
+            result = Activator.CreateInstance(underlyingType);
+            return false;
+        }
+
+        try
+        {
+            result = Convert.ChangeType(value, underlyingType, CultureInfo.InvariantCulture);
+            return true;
+        }
+        catch
+        {
+            result = underlyingType.IsValueType ? Activator.CreateInstance(underlyingType) : null;
+            return false;
+        }
     }
 
     /// <summary>
