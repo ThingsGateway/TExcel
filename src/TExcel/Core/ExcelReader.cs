@@ -14,6 +14,7 @@ using System.Reflection;
 using System.Text;
 using System.Xml;
 using TUtility.Extension;
+using TUtility.Json.Extension;
 
 namespace TExcel;
 
@@ -1314,6 +1315,12 @@ public sealed class ExcelReader : IExcelReader
             return Activator.CreateInstance(underlyingType);
         }
 
+        // 自定义复杂类型 → JSON 反序列化
+        if (!Excel.SupportExcel(underlyingType))
+        {
+            return value.FromSystemTextJsonString(underlyingType);
+        }
+
         return Convert.ChangeType(value, underlyingType, CultureInfo.InvariantCulture);
     }
 
@@ -1571,6 +1578,18 @@ public sealed class ExcelReader : IExcelReader
             }
             result = Activator.CreateInstance(underlyingType);
             return false;
+        }
+
+        // 自定义复杂类型 → JSON 反序列化
+        if (!Excel.SupportExcel(underlyingType))
+        {
+            try
+            {
+                result = value.FromSystemTextJsonString(underlyingType);
+                if (result != null)
+                    return true;
+            }
+            catch { }
         }
 
         try

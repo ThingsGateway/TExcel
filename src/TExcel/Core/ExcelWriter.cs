@@ -14,6 +14,7 @@ using System.Reflection;
 using System.Text;
 using TExcel.Internal;
 using TUtility.Extension;
+using TUtility.Json.Extension;
 
 namespace TExcel;
 
@@ -1715,6 +1716,14 @@ public sealed class ExcelWriter : IExcelWriter
             var bytes = (byte[])value;
             var base64 = Convert.ToBase64String(bytes);
             var stringIndex = _sharedStrings.GetOrAdd(base64);
+            sb.Append(Internal.OpenXmlConstants.CellStartPrefix);
+            Internal.CellReferenceHelper.AppendCellReference(sb, rowIndex, columnIndex);
+            sb.Append(Internal.OpenXmlConstants.CellSharedStringMiddle).Append(stringIndex).Append(Internal.OpenXmlConstants.CellValueEnd);
+        }
+        else if (!Excel.SupportExcel(type))
+        {
+            var json = value.ToSystemTextJsonString() ?? string.Empty;
+            var stringIndex = _sharedStrings.GetOrAdd(json);
             sb.Append(Internal.OpenXmlConstants.CellStartPrefix);
             Internal.CellReferenceHelper.AppendCellReference(sb, rowIndex, columnIndex);
             sb.Append(Internal.OpenXmlConstants.CellSharedStringMiddle).Append(stringIndex).Append(Internal.OpenXmlConstants.CellValueEnd);
