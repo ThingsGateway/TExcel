@@ -98,6 +98,13 @@ public sealed class ExcelWriter : IExcelWriter
     private List<(string Name, PropertyInfo Property, int Order, string? Format)>? _openSheetColumns;
 
     /// <summary>
+    /// 时区偏移量，用于将 DateTime 字段转换为指定时区的时间。
+    /// 设置后，UTC 和 Unspecified 类型的 DateTime 将按此偏移量转换；Local 类型会先转为 UTC 再应用偏移量。
+    /// 未设置时保持原有行为（UTC 自动转为服务器本地时间）。
+    /// </summary>
+    public TimeSpan? TimeZone { get; set; }
+
+    /// <summary>
     /// 初始化 ExcelWriter 实例
     /// </summary>
     /// <param name="stream">输出流，Excel 内容将写入此流</param>
@@ -1669,8 +1676,22 @@ public sealed class ExcelWriter : IExcelWriter
         else if (type == typeof(DateTime))
         {
             var dateTime = (DateTime)value;
-            if (dateTime.Kind == DateTimeKind.Utc)
-                dateTime = dateTime.ToLocalTime();
+            if (TimeZone.HasValue)
+            {
+                // 配置了时区偏移量时，按指定时区转换
+                dateTime = dateTime.Kind switch
+                {
+                    DateTimeKind.Utc => dateTime + TimeZone.Value,
+                    DateTimeKind.Local => dateTime.ToUniversalTime() + TimeZone.Value,
+                    _ => dateTime + TimeZone.Value // Unspecified 视为 UTC
+                };
+            }
+            else
+            {
+                // 未配置时区时保持原有行为：UTC 自动转为服务器本地时间
+                if (dateTime.Kind == DateTimeKind.Utc)
+                    dateTime = dateTime.ToLocalTime();
+            }
             if (!string.IsNullOrEmpty(format))
             {
                 var stringIndex = _sharedStrings.GetOrAdd(dateTime.ToString(format, CultureInfo.InvariantCulture));

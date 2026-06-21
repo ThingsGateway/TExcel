@@ -16,6 +16,13 @@ namespace TExcel;
 public interface IExcelWriter : IDisposable, IAsyncDisposable
 {
     /// <summary>
+    /// 时区偏移量，用于将 DateTime 字段转换为指定时区的时间。
+    /// 设置后，UTC 和 Unspecified 类型的 DateTime 将按此偏移量转换；Local 类型会先转为 UTC 再应用偏移量。
+    /// 未设置时保持原有行为（UTC 自动转为服务器本地时间）。
+    /// </summary>
+    TimeSpan? TimeZone { get; set; }
+
+    /// <summary>
     /// 写入实体列表到指定的 Sheet
     /// </summary>
     /// <typeparam name="T">实体类型</typeparam>
