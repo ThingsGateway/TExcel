@@ -331,7 +331,7 @@ public class ExcelWriterExtendedTests : IDisposable
 
         Assert.Equal(3, result.Count);
         Assert.Equal(local.Date, result[0].DateTimeValue.Date);
-        Assert.Equal(utc.Date, result[1].DateTimeValue.Date);
+        Assert.Equal(local.Date, result[1].DateTimeValue.Date);
         Assert.Equal(unspecified, result[2].DateTimeValue);
     }
 

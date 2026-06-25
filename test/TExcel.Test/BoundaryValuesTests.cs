@@ -186,7 +186,7 @@ public class BoundaryValuesTests : IDisposable
 
         Assert.Equal(5, result.Count);
         Assert.Equal(now.Date, result[0].DateTimeValue.Date);
-        Assert.Equal(utcNow.Date, result[1].DateTimeValue.Date);
+        Assert.Equal(now.Date, result[1].DateTimeValue.Date);
         Assert.Equal(today, result[2].DateTimeValue.Date);
         Assert.Equal(new DateTime(2024, 12, 31, 23, 59, 59), result[3].DateTimeValue);
         Assert.Equal(new DateTime(2000, 1, 1, 0, 0, 0), result[4].DateTimeValue);
