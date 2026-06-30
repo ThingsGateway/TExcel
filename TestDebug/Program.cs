@@ -1,4 +1,4 @@
-using TExcel;
+﻿using TExcel;
 
 var filePath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Desktop), "test_output.xlsx");
 

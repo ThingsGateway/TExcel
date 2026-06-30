@@ -1,4 +1,4 @@
-namespace TExcel.Benchmark;
+﻿namespace TExcel.Benchmark;
 
 public class TestModel
 {
