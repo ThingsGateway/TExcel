@@ -15,6 +15,90 @@ namespace TExcel;
 /// </summary>
 public static partial class Excel
 {
+    #region SaveAsCsv
+
+    /// <summary>
+    /// 将实体列表保存到 CSV 文件
+    /// </summary>
+    public static void SaveAsCsv<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T>(string path, IEnumerable<T> data, string sheetName = "Sheet1", bool printHeader = true) where T : class
+    {
+        using var writer = new CsvWriter(path);
+        writer.WriteSheet(data, sheetName, printHeader);
+        writer.Complete();
+    }
+
+    /// <summary>
+    /// 将实体列表保存到 CSV 流
+    /// </summary>
+    public static void SaveAsCsv<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T>(Stream stream, IEnumerable<T> data, string sheetName = "Sheet1", bool printHeader = true) where T : class
+    {
+        using var writer = new CsvWriter(stream, leaveOpen: true);
+        writer.WriteSheet(data, sheetName, printHeader);
+        writer.Complete();
+    }
+
+    /// <summary>
+    /// 异步将实体列表保存到 CSV 文件
+    /// </summary>
+    public static async ValueTask SaveAsCsvAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T>(string path, IEnumerable<T> data, string sheetName = "Sheet1", bool printHeader = true, CancellationToken cancellationToken = default) where T : class
+    {
+        using var writer = new CsvWriter(path);
+        await writer.WriteSheetAsync(data, sheetName, printHeader, cancellationToken).ConfigureAwait(false);
+        await writer.CompleteAsync().ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// 异步将实体列表保存到 CSV 流
+    /// </summary>
+    public static async ValueTask SaveAsCsvAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T>(Stream stream, IEnumerable<T> data, string sheetName = "Sheet1", bool printHeader = true, CancellationToken cancellationToken = default) where T : class
+    {
+        using var writer = new CsvWriter(stream, leaveOpen: true);
+        await writer.WriteSheetAsync(data, sheetName, printHeader, cancellationToken).ConfigureAwait(false);
+        await writer.CompleteAsync().ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// 将字典列表保存到 CSV 文件
+    /// </summary>
+    public static void SaveAsCsv(string path, IEnumerable<IDictionary<string, object?>> data, string sheetName = "Sheet1", bool printHeader = true)
+    {
+        using var writer = new CsvWriter(path);
+        writer.WriteSheet(data, sheetName, printHeader);
+        writer.Complete();
+    }
+
+    /// <summary>
+    /// 异步将字典列表保存到 CSV 文件
+    /// </summary>
+    public static async ValueTask SaveAsCsvAsync(string path, IEnumerable<IDictionary<string, object?>> data, string sheetName = "Sheet1", bool printHeader = true, CancellationToken cancellationToken = default)
+    {
+        using var writer = new CsvWriter(path);
+        await writer.WriteSheetAsync(data, sheetName, printHeader, cancellationToken).ConfigureAwait(false);
+        await writer.CompleteAsync().ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// 将多列数据保存到 CSV 文件
+    /// </summary>
+    public static void SaveAsCsv(string path, IDictionary<string, IEnumerable<object?>> columns, string sheetName = "Sheet1", bool printHeader = true)
+    {
+        using var writer = new CsvWriter(path);
+        writer.WriteSheet(columns, sheetName, printHeader);
+        writer.Complete();
+    }
+
+    /// <summary>
+    /// 异步将多列数据保存到 CSV 文件
+    /// </summary>
+    public static async ValueTask SaveAsCsvAsync(string path, IDictionary<string, IEnumerable<object?>> columns, string sheetName = "Sheet1", bool printHeader = true, CancellationToken cancellationToken = default)
+    {
+        using var writer = new CsvWriter(path);
+        await writer.WriteSheetAsync(columns, sheetName, printHeader, cancellationToken).ConfigureAwait(false);
+        await writer.CompleteAsync().ConfigureAwait(false);
+    }
+
+    #endregion
+
     #region SaveAs - 实体列表
 
     /// <summary>
@@ -469,6 +553,21 @@ public static partial class Excel
     /// <param name="leaveOpen">是否保持流打开</param>
     /// <returns>Excel 写入器</returns>
     public static ExcelWriter CreateWriter(Stream stream, bool leaveOpen = false) => new(stream, leaveOpen);
+
+    /// <summary>
+    /// 创建 CSV 写入器
+    /// </summary>
+    /// <param name="path">文件路径</param>
+    /// <returns>CSV 写入器</returns>
+    public static CsvWriter CreateCsvWriter(string path) => new(path);
+
+    /// <summary>
+    /// 创建 CSV 写入器
+    /// </summary>
+    /// <param name="stream">输出流</param>
+    /// <param name="leaveOpen">是否保持流打开</param>
+    /// <returns>CSV 写入器</returns>
+    public static CsvWriter CreateCsvWriter(Stream stream, bool leaveOpen = false) => new(stream, leaveOpen);
 
     /// <summary>
     /// 创建 Excel 读取器
