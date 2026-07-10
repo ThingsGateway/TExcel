@@ -97,6 +97,8 @@ public sealed class ExcelWriter : IExcelWriter
     /// </summary>
     private List<(string Name, PropertyInfo Property, int Order, string? Format)>? _openSheetColumns;
 
+    private static readonly SearchValues<char> s_invalidSheetNameChars = SearchValues.Create(":\\/?*[]");
+
     /// <summary>
     /// 时区偏移量，用于将 DateTime 字段转换为指定时区的时间。
     /// 设置后，UTC 和 Unspecified 类型的 DateTime 将按此偏移量转换；Local 类型会先转为 UTC 再应用偏移量。
@@ -166,11 +168,7 @@ public sealed class ExcelWriter : IExcelWriter
         }
 
         var columns = GetColumns<T>();
-        var sheetIndex = _sheets.Count;
-        var sheetFileName = $"sheet{sheetIndex + 1}.xml";
-
-        _sheets.Add(new SheetInfo(sheetName, sheetIndex));
-        _sheetFiles.Add(sheetFileName);
+        var sheetFileName = AddSheet(sheetName);
 
         WriteSheetInternal(data, columns, sheetFileName, printHeader, cancellationToken);
     }
@@ -191,6 +189,8 @@ public sealed class ExcelWriter : IExcelWriter
         ObjectDisposedException.ThrowIf(_disposed, typeof(ExcelWriter));
         ThrowIfCompleted();
 
+        ArgumentNullException.ThrowIfNull(data);
+
         if (typeof(T) == typeof(IDictionary<string, object?>) || typeof(IDictionary<string, object?>).IsAssignableFrom(typeof(T)))
         {
             var dictData = data.Cast<IDictionary<string, object?>>();
@@ -199,11 +199,7 @@ public sealed class ExcelWriter : IExcelWriter
         }
 
         var columns = GetColumns<T>();
-        var sheetIndex = _sheets.Count;
-        var sheetFileName = $"sheet{sheetIndex + 1}.xml";
-
-        _sheets.Add(new SheetInfo(sheetName, sheetIndex));
-        _sheetFiles.Add(sheetFileName);
+        var sheetFileName = AddSheet(sheetName);
 
         await WriteSheetInternalAsync(data, columns, sheetFileName, printHeader, cancellationToken).ConfigureAwait(false);
     }
@@ -224,12 +220,10 @@ public sealed class ExcelWriter : IExcelWriter
         ObjectDisposedException.ThrowIf(_disposed, typeof(ExcelWriter));
         ThrowIfCompleted();
 
-        var columns = GetColumns<T>();
-        var sheetIndex = _sheets.Count;
-        var sheetFileName = $"sheet{sheetIndex + 1}.xml";
+        ArgumentNullException.ThrowIfNull(data);
 
-        _sheets.Add(new SheetInfo(sheetName, sheetIndex));
-        _sheetFiles.Add(sheetFileName);
+        var columns = GetColumns<T>();
+        var sheetFileName = AddSheet(sheetName);
 
         await WriteSheetInternalAsync(data, columns, sheetFileName, printHeader, cancellationToken).ConfigureAwait(false);
     }
@@ -251,11 +245,9 @@ public sealed class ExcelWriter : IExcelWriter
         ObjectDisposedException.ThrowIf(_disposed, typeof(ExcelWriter));
         ThrowIfCompleted();
 
-        var sheetIndex = _sheets.Count;
-        var sheetFileName = $"sheet{sheetIndex + 1}.xml";
+        ArgumentNullException.ThrowIfNull(data);
 
-        _sheets.Add(new SheetInfo(sheetName, sheetIndex));
-        _sheetFiles.Add(sheetFileName);
+        var sheetFileName = AddSheet(sheetName);
 
         WriteDictionarySheetInternal(data, sheetFileName, printHeader, cancellationToken);
     }
@@ -275,11 +267,9 @@ public sealed class ExcelWriter : IExcelWriter
         ObjectDisposedException.ThrowIf(_disposed, typeof(ExcelWriter));
         ThrowIfCompleted();
 
-        var sheetIndex = _sheets.Count;
-        var sheetFileName = $"sheet{sheetIndex + 1}.xml";
+        ArgumentNullException.ThrowIfNull(data);
 
-        _sheets.Add(new SheetInfo(sheetName, sheetIndex));
-        _sheetFiles.Add(sheetFileName);
+        var sheetFileName = AddSheet(sheetName);
 
         await WriteDictionarySheetInternalAsync(data, sheetFileName, printHeader, cancellationToken).ConfigureAwait(false);
     }
@@ -299,11 +289,9 @@ public sealed class ExcelWriter : IExcelWriter
         ObjectDisposedException.ThrowIf(_disposed, typeof(ExcelWriter));
         ThrowIfCompleted();
 
-        var sheetIndex = _sheets.Count;
-        var sheetFileName = $"sheet{sheetIndex + 1}.xml";
+        ArgumentNullException.ThrowIfNull(data);
 
-        _sheets.Add(new SheetInfo(sheetName, sheetIndex));
-        _sheetFiles.Add(sheetFileName);
+        var sheetFileName = AddSheet(sheetName);
 
         await WriteDictionarySheetInternalAsync(data, sheetFileName, printHeader, cancellationToken).ConfigureAwait(false);
     }
@@ -325,11 +313,9 @@ public sealed class ExcelWriter : IExcelWriter
         ObjectDisposedException.ThrowIf(_disposed, typeof(ExcelWriter));
         ThrowIfCompleted();
 
-        var sheetIndex = _sheets.Count;
-        var sheetFileName = $"sheet{sheetIndex + 1}.xml";
+        ArgumentNullException.ThrowIfNull(columns);
 
-        _sheets.Add(new SheetInfo(sheetName, sheetIndex));
-        _sheetFiles.Add(sheetFileName);
+        var sheetFileName = AddSheet(sheetName);
 
         WriteColumnsSheetInternal(columns, sheetFileName, printHeader, cancellationToken);
     }
@@ -349,11 +335,9 @@ public sealed class ExcelWriter : IExcelWriter
         ObjectDisposedException.ThrowIf(_disposed, typeof(ExcelWriter));
         ThrowIfCompleted();
 
-        var sheetIndex = _sheets.Count;
-        var sheetFileName = $"sheet{sheetIndex + 1}.xml";
+        ArgumentNullException.ThrowIfNull(columns);
 
-        _sheets.Add(new SheetInfo(sheetName, sheetIndex));
-        _sheetFiles.Add(sheetFileName);
+        var sheetFileName = AddSheet(sheetName);
 
         await WriteColumnsSheetInternalAsync(columns, sheetFileName, printHeader, cancellationToken).ConfigureAwait(false);
     }
@@ -436,6 +420,44 @@ public sealed class ExcelWriter : IExcelWriter
     {
         Dispose();
         return ValueTask.CompletedTask;
+    }
+
+    private string AddSheet(string sheetName)
+    {
+        ValidateSheetName(sheetName);
+
+        if (_sheets.Any(sheet => sheet.Name.Equals(sheetName, StringComparison.OrdinalIgnoreCase)))
+            throw new ArgumentException($"Sheet name '{sheetName}' already exists", nameof(sheetName));
+
+        var sheetIndex = _sheets.Count;
+        var sheetFileName = $"sheet{sheetIndex + 1}.xml";
+        _sheets.Add(new SheetInfo(sheetName, sheetIndex));
+        _sheetFiles.Add(sheetFileName);
+        return sheetFileName;
+    }
+
+    private static void ValidateSheetName(string sheetName)
+    {
+        ArgumentNullException.ThrowIfNull(sheetName);
+
+        if (sheetName.Length == 0)
+            throw new ArgumentException("Sheet name cannot be empty", nameof(sheetName));
+
+        if (sheetName.Length > 31)
+            throw new ArgumentException("Sheet name cannot exceed 31 characters", nameof(sheetName));
+
+        if (sheetName[0] == '\'' || sheetName[^1] == '\'')
+            throw new ArgumentException("Sheet name cannot start or end with apostrophe", nameof(sheetName));
+
+        var invalidIndex = sheetName.AsSpan().IndexOfAny(s_invalidSheetNameChars);
+        if (invalidIndex >= 0)
+            throw new ArgumentException($"Sheet name contains invalid character '{sheetName[invalidIndex]}'", nameof(sheetName));
+    }
+
+    private static void ValidateColumnCount(int columnCount)
+    {
+        if (columnCount > Internal.CellReferenceHelper.MaxColumnCount)
+            throw new ArgumentOutOfRangeException(nameof(columnCount), $"Column count cannot exceed {Internal.CellReferenceHelper.MaxColumnCount}");
     }
 
     /// <summary>
@@ -686,6 +708,7 @@ public sealed class ExcelWriter : IExcelWriter
 
         var rowIndex = 0;
         var columnCount = columns.Count;
+        ValidateColumnCount(columnCount);
 
         if (printHeader)
         {
@@ -750,6 +773,7 @@ public sealed class ExcelWriter : IExcelWriter
 
         var rowIndex = 0;
         var columnCount = columns.Count;
+        ValidateColumnCount(columnCount);
 
         if (printHeader)
         {
@@ -814,6 +838,7 @@ public sealed class ExcelWriter : IExcelWriter
 
         var rowIndex = 0;
         var columnCount = columns.Count;
+        ValidateColumnCount(columnCount);
 
         if (printHeader)
         {
@@ -884,6 +909,7 @@ public sealed class ExcelWriter : IExcelWriter
             {
                 columnNames = row.Keys.ToArray();
                 var columnCount = columnNames.Length;
+                ValidateColumnCount(columnCount);
 
                 if (printHeader)
                 {
@@ -951,6 +977,7 @@ public sealed class ExcelWriter : IExcelWriter
             {
                 columnNames = row.Keys.ToArray();
                 var columnCount = columnNames.Length;
+                ValidateColumnCount(columnCount);
 
                 if (printHeader)
                 {
@@ -1016,6 +1043,7 @@ public sealed class ExcelWriter : IExcelWriter
             {
                 columnNames = row.Keys.ToArray();
                 var columnCount = columnNames.Length;
+                ValidateColumnCount(columnCount);
 
                 if (printHeader)
                 {
@@ -1073,65 +1101,71 @@ public sealed class ExcelWriter : IExcelWriter
 
         var columnNames = columns.Keys.ToArray();
         var columnCount = columnNames.Length;
-        var enumerators = new IEnumerator<object?>[columnCount];
+        ValidateColumnCount(columnCount);
+        var enumerators = new IEnumerator<object?>?[columnCount];
         var hasMore = new bool[columnCount];
-        var anyHasMore = true;
-
-        for (var i = 0; i < columnCount; i++)
-        {
-            enumerators[i] = columns[columnNames[i]].GetEnumerator();
-            hasMore[i] = enumerators[i].MoveNext();
-        }
+        var anyHasMore = false;
 
         var rowIndex = 0;
         var batchCount = 0;
 
-        if (printHeader)
+        try
         {
-            AppendRowStart(stringBuilder, rowIndex);
-            for (var col = 0; col < columnCount; col++)
-            {
-                var stringIndex = _sharedStrings.GetOrAdd(columnNames[col]);
-                AppendSharedStringCell(stringBuilder, rowIndex, col, stringIndex);
-            }
-            AppendRowEnd(stringBuilder);
-            rowIndex++;
-        }
-
-        while (anyHasMore)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-
-            AppendRowStart(stringBuilder, rowIndex);
-            for (var col = 0; col < columnCount; col++)
-            {
-                var value = hasMore[col] ? enumerators[col].Current : null;
-                AppendCellValue(stringBuilder, rowIndex, col, value);
-            }
-            AppendRowEnd(stringBuilder);
-            rowIndex++;
-
-            anyHasMore = false;
             for (var i = 0; i < columnCount; i++)
             {
-                if (hasMore[i])
-                {
-                    hasMore[i] = enumerators[i].MoveNext();
-                }
-                if (hasMore[i])
-                    anyHasMore = true;
+                enumerators[i] = columns[columnNames[i]].GetEnumerator();
+                hasMore[i] = enumerators[i]!.MoveNext();
+                anyHasMore |= hasMore[i];
             }
 
-            if (++batchCount >= RowBatchSize)
+            if (printHeader)
             {
-                _openSheetWriter.Write(stringBuilder);
-                stringBuilder.Clear();
-                batchCount = 0;
+                AppendRowStart(stringBuilder, rowIndex);
+                for (var col = 0; col < columnCount; col++)
+                {
+                    var stringIndex = _sharedStrings.GetOrAdd(columnNames[col]);
+                    AppendSharedStringCell(stringBuilder, rowIndex, col, stringIndex);
+                }
+                AppendRowEnd(stringBuilder);
+                rowIndex++;
+            }
+
+            while (anyHasMore)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+
+                AppendRowStart(stringBuilder, rowIndex);
+                for (var col = 0; col < columnCount; col++)
+                {
+                    var value = hasMore[col] ? enumerators[col]!.Current : null;
+                    AppendCellValue(stringBuilder, rowIndex, col, value);
+                }
+                AppendRowEnd(stringBuilder);
+                rowIndex++;
+
+                anyHasMore = false;
+                for (var i = 0; i < columnCount; i++)
+                {
+                    if (hasMore[i])
+                    {
+                        hasMore[i] = enumerators[i]!.MoveNext();
+                        anyHasMore |= hasMore[i];
+                    }
+                }
+
+                if (++batchCount >= RowBatchSize)
+                {
+                    _openSheetWriter.Write(stringBuilder);
+                    stringBuilder.Clear();
+                    batchCount = 0;
+                }
             }
         }
-
-        foreach (var enumerator in enumerators)
-            enumerator.Dispose();
+        finally
+        {
+            foreach (var enumerator in enumerators)
+                enumerator?.Dispose();
+        }
 
         _openSheetWriter.Write(stringBuilder);
         _openSheetRowIndex = rowIndex;
@@ -1159,65 +1193,71 @@ public sealed class ExcelWriter : IExcelWriter
 
         var columnNames = columns.Keys.ToArray();
         var columnCount = columnNames.Length;
-        var enumerators = new IEnumerator<object?>[columnCount];
+        ValidateColumnCount(columnCount);
+        var enumerators = new IEnumerator<object?>?[columnCount];
         var hasMore = new bool[columnCount];
-        var anyHasMore = true;
-
-        for (var i = 0; i < columnCount; i++)
-        {
-            enumerators[i] = columns[columnNames[i]].GetEnumerator();
-            hasMore[i] = enumerators[i].MoveNext();
-        }
+        var anyHasMore = false;
 
         var rowIndex = 0;
         var batchCount = 0;
 
-        if (printHeader)
+        try
         {
-            AppendRowStart(stringBuilder, rowIndex);
-            for (var col = 0; col < columnCount; col++)
-            {
-                var stringIndex = _sharedStrings.GetOrAdd(columnNames[col]);
-                AppendSharedStringCell(stringBuilder, rowIndex, col, stringIndex);
-            }
-            AppendRowEnd(stringBuilder);
-            rowIndex++;
-        }
-
-        while (anyHasMore)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-
-            AppendRowStart(stringBuilder, rowIndex);
-            for (var col = 0; col < columnCount; col++)
-            {
-                var value = hasMore[col] ? enumerators[col].Current : null;
-                AppendCellValue(stringBuilder, rowIndex, col, value);
-            }
-            AppendRowEnd(stringBuilder);
-            rowIndex++;
-
-            anyHasMore = false;
             for (var i = 0; i < columnCount; i++)
             {
-                if (hasMore[i])
+                enumerators[i] = columns[columnNames[i]].GetEnumerator();
+                hasMore[i] = enumerators[i]!.MoveNext();
+                anyHasMore |= hasMore[i];
+            }
+
+            if (printHeader)
+            {
+                AppendRowStart(stringBuilder, rowIndex);
+                for (var col = 0; col < columnCount; col++)
                 {
-                    hasMore[i] = enumerators[i].MoveNext();
+                    var stringIndex = _sharedStrings.GetOrAdd(columnNames[col]);
+                    AppendSharedStringCell(stringBuilder, rowIndex, col, stringIndex);
+                }
+                AppendRowEnd(stringBuilder);
+                rowIndex++;
+            }
+
+            while (anyHasMore)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+
+                AppendRowStart(stringBuilder, rowIndex);
+                for (var col = 0; col < columnCount; col++)
+                {
+                    var value = hasMore[col] ? enumerators[col]!.Current : null;
+                    AppendCellValue(stringBuilder, rowIndex, col, value);
+                }
+                AppendRowEnd(stringBuilder);
+                rowIndex++;
+
+                anyHasMore = false;
+                for (var i = 0; i < columnCount; i++)
+                {
                     if (hasMore[i])
-                        anyHasMore = true;
+                    {
+                        hasMore[i] = enumerators[i]!.MoveNext();
+                        anyHasMore |= hasMore[i];
+                    }
+                }
+
+                if (++batchCount >= RowBatchSize)
+                {
+                    await _openSheetWriter.WriteAsync(stringBuilder, cancellationToken).ConfigureAwait(false);
+                    stringBuilder.Clear();
+                    batchCount = 0;
                 }
             }
-
-            if (++batchCount >= RowBatchSize)
-            {
-                await _openSheetWriter.WriteAsync(stringBuilder, cancellationToken).ConfigureAwait(false);
-                stringBuilder.Clear();
-                batchCount = 0;
-            }
         }
-
-        foreach (var enumerator in enumerators)
-            enumerator.Dispose();
+        finally
+        {
+            foreach (var enumerator in enumerators)
+                enumerator?.Dispose();
+        }
 
         await _openSheetWriter.WriteAsync(stringBuilder, cancellationToken).ConfigureAwait(false);
         _openSheetRowIndex = rowIndex;
@@ -1553,6 +1593,7 @@ public sealed class ExcelWriter : IExcelWriter
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static void AppendRowStart(StringBuilder sb, int rowIndex)
     {
+        Internal.CellReferenceHelper.ValidateRowIndex(rowIndex);
         sb.Append(Internal.OpenXmlConstants.RowStartPrefix).Append(rowIndex + 1).Append(Internal.OpenXmlConstants.RowStartSuffix);
     }
 

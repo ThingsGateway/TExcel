@@ -13,7 +13,7 @@ namespace TExcel;
 /// <summary>
 /// Excel 列特性，用于自定义列名和顺序
 /// </summary>
-[AttributeUsage(AttributeTargets.Property | AttributeTargets.Field, AllowMultiple = false, Inherited = true)]
+[AttributeUsage(AttributeTargets.Property, AllowMultiple = false, Inherited = true)]
 public sealed class ExcelColumnAttribute : Attribute
 {
     /// <summary>

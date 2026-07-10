@@ -371,6 +371,7 @@ public sealed class ExcelReader : IExcelReader
         string?[] currentRowValues = [];
         string[]? headers = null;
         string[]? fallbackHeaders = null;
+        var headerConsumed = !hasHeader;
 
         var maxColumnIndex = -1;
 
@@ -422,7 +423,7 @@ public sealed class ExcelReader : IExcelReader
                 if (maxColumnIndex < 0)
                     continue;
 
-                if (hasHeader && currentRowIndex == 0)
+                if (!headerConsumed)
                 {
                     headers = new string[maxColumnIndex + 1];
                     for (var i = 0; i <= maxColumnIndex; i++)
@@ -431,6 +432,7 @@ public sealed class ExcelReader : IExcelReader
                         if (properties.TryGetValue(headers[i], out var propEntry))
                             columnMapping[i] = propEntry;
                     }
+                    headerConsumed = true;
                     continue;
                 }
 
@@ -533,6 +535,7 @@ public sealed class ExcelReader : IExcelReader
         string?[] currentRowValues = [];
         string[]? headers = null;
         string[]? fallbackHeaders = null;
+        var headerConsumed = !hasHeader;
         var maxColumnIndex = -1;
 
         while (await reader.ReadAsync().ConfigureAwait(false))
@@ -583,7 +586,7 @@ public sealed class ExcelReader : IExcelReader
                 if (maxColumnIndex < 0)
                     continue;
 
-                if (hasHeader && currentRowIndex == 0)
+                if (!headerConsumed)
                 {
                     headers = new string[maxColumnIndex + 1];
                     for (var i = 0; i <= maxColumnIndex; i++)
@@ -592,6 +595,7 @@ public sealed class ExcelReader : IExcelReader
                         if (properties.TryGetValue(headers[i], out var propEntry))
                             columnMapping[i] = propEntry;
                     }
+                    headerConsumed = true;
                     continue;
                 }
 
@@ -683,6 +687,7 @@ public sealed class ExcelReader : IExcelReader
         string?[] currentRowValues = [];
         string[]? headers = null;
         string[]? fallbackHeaders = null;
+        var headerConsumed = !hasHeader;
         var maxColumnIndex = -1;
 
         while (reader.Read())
@@ -733,11 +738,12 @@ public sealed class ExcelReader : IExcelReader
                 if (maxColumnIndex < 0)
                     continue;
 
-                if (hasHeader && currentRowIndex == 0)
+                if (!headerConsumed)
                 {
                     headers = new string[maxColumnIndex + 1];
                     for (var i = 0; i <= maxColumnIndex; i++)
                         headers[i] = currentRowValues[i] ?? $"Column{i + 1}";
+                    headerConsumed = true;
                     continue;
                 }
 
@@ -790,6 +796,7 @@ public sealed class ExcelReader : IExcelReader
         string?[] currentRowValues = [];
         string[]? headers = null;
         string[]? fallbackHeaders = null;
+        var headerConsumed = !hasHeader;
         var maxColumnIndex = -1;
 
         while (await reader.ReadAsync().ConfigureAwait(false))
@@ -848,11 +855,12 @@ public sealed class ExcelReader : IExcelReader
 
                 var columnCount = maxColumnIndex + 1;
 
-                if (hasHeader && currentRowIndex == 0)
+                if (!headerConsumed)
                 {
                     headers = new string[columnCount];
                     for (var i = 0; i < columnCount; i++)
                         headers[i] = currentRowValues[i] ?? $"Column{i + 1}";
+                    headerConsumed = true;
                     continue;
                 }
 
@@ -893,6 +901,7 @@ public sealed class ExcelReader : IExcelReader
         var currentRowIndex = -1;
         var currentColumnIndex = -1;
         string?[] currentRowValues = [];
+        var headerConsumed = !hasHeader;
         var maxColumnIndex = -1;
 
         while (reader.Read())
@@ -943,8 +952,11 @@ public sealed class ExcelReader : IExcelReader
                 if (maxColumnIndex < 0)
                     continue;
 
-                if (hasHeader && currentRowIndex == 0)
+                if (!headerConsumed)
+                {
+                    headerConsumed = true;
                     continue;
+                }
 
                 var result = new object?[maxColumnIndex + 1];
                 for (var i = 0; i <= maxColumnIndex && i < currentRowValues.Length; i++)
@@ -971,6 +983,7 @@ public sealed class ExcelReader : IExcelReader
         var currentRowIndex = -1;
         var currentColumnIndex = -1;
         string?[] currentRowValues = [];
+        var headerConsumed = !hasHeader;
         var maxColumnIndex = -1;
 
         while (await reader.ReadAsync().ConfigureAwait(false))
@@ -1021,8 +1034,11 @@ public sealed class ExcelReader : IExcelReader
                 if (maxColumnIndex < 0)
                     continue;
 
-                if (hasHeader && currentRowIndex == 0)
+                if (!headerConsumed)
+                {
+                    headerConsumed = true;
                     continue;
+                }
 
                 var result = new object?[maxColumnIndex + 1];
                 for (var i = 0; i <= maxColumnIndex && i < currentRowValues.Length; i++)
@@ -1123,6 +1139,7 @@ public sealed class ExcelReader : IExcelReader
             return null;
 
         string? value = null;
+        StringBuilder? inlineStringBuilder = null;
         var startDepth = reader.Depth;
 
         while (reader.Read())
@@ -1133,9 +1150,18 @@ public sealed class ExcelReader : IExcelReader
             if (reader.NodeType == XmlNodeType.Element && reader.LocalName == "v")
             {
                 value = reader.ReadElementContentAsString();
-                break;
+                if (cellType != "inlineStr")
+                    break;
+            }
+            else if (cellType == "inlineStr" && reader.NodeType == XmlNodeType.Element && reader.LocalName == "t")
+            {
+                inlineStringBuilder ??= new StringBuilder();
+                inlineStringBuilder.Append(reader.ReadElementContentAsString());
             }
         }
+
+        if (cellType == "inlineStr" && inlineStringBuilder != null)
+            value = inlineStringBuilder.ToString();
 
         if (value == null)
             return null;
@@ -1170,6 +1196,7 @@ public sealed class ExcelReader : IExcelReader
             return null;
 
         string? value = null;
+        StringBuilder? inlineStringBuilder = null;
         var startDepth = reader.Depth;
 
         while (await reader.ReadAsync().ConfigureAwait(false))
@@ -1180,9 +1207,18 @@ public sealed class ExcelReader : IExcelReader
             if (reader.NodeType == XmlNodeType.Element && reader.LocalName == "v")
             {
                 value = await reader.ReadElementContentAsStringAsync().ConfigureAwait(false);
-                break;
+                if (cellType != "inlineStr")
+                    break;
+            }
+            else if (cellType == "inlineStr" && reader.NodeType == XmlNodeType.Element && reader.LocalName == "t")
+            {
+                inlineStringBuilder ??= new StringBuilder();
+                inlineStringBuilder.Append(await reader.ReadElementContentAsStringAsync().ConfigureAwait(false));
             }
         }
+
+        if (cellType == "inlineStr" && inlineStringBuilder != null)
+            value = inlineStringBuilder.ToString();
 
         if (value == null)
             return null;
@@ -1267,6 +1303,18 @@ public sealed class ExcelReader : IExcelReader
 
         if (underlyingType == typeof(char))
             return value.Length > 0 ? value[0] : '\0';
+
+        if (underlyingType == typeof(byte[]))
+        {
+            try
+            {
+                return Convert.FromBase64String(value);
+            }
+            catch (FormatException)
+            {
+                return null;
+            }
+        }
 
         if (underlyingType == typeof(double))
             return double.TryParse(value, NumberStyles.Float | NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var doubleValue) ? doubleValue : 0.0;
@@ -1436,6 +1484,20 @@ public sealed class ExcelReader : IExcelReader
             }
             result = '\0';
             return false;
+        }
+
+        if (underlyingType == typeof(byte[]))
+        {
+            try
+            {
+                result = Convert.FromBase64String(value);
+                return true;
+            }
+            catch (FormatException)
+            {
+                result = null;
+                return false;
+            }
         }
 
         if (underlyingType == typeof(double))

@@ -19,7 +19,15 @@ namespace TExcel.Internal;
 internal sealed class SharedStringsTable
 {
     /// <summary>
-    /// 字符串到索引的映射字典，用于快速查找和去重
+    /// 共享字符串引用总次数。OpenXML 的 sst count 表示字符串单元格引用次数，
+    /// uniqueCount 才是唯一字符串数量。
+    /// </summary>
+    private long _referenceCount;
+
+    /// <summary>
+    /// 字符串到索引的映射字典，用于快速查找和去重。
+    /// 这里按 sharedStrings.xml 规范只保存唯一字符串及其索引，不保存每个单元格的重复字符串值；
+    /// 这是生成共享字符串表所需的状态，不应误判为保存了全部字符串内容。
     /// </summary>
     private readonly Dictionary<string, int> _stringToIndex = new(StringComparer.Ordinal);
 
@@ -41,6 +49,8 @@ internal sealed class SharedStringsTable
     /// <returns>字符串在共享字符串表中的索引</returns>
     public int GetOrAdd(string value)
     {
+        _referenceCount++;
+
         if (_stringToIndex.TryGetValue(value, out var index))
             return index;
 
@@ -62,7 +72,7 @@ internal sealed class SharedStringsTable
         var stringBuilder = new StringBuilder(Math.Min(65536, _strings.Count * 64 + 256));
         stringBuilder.Append(OpenXmlConstants.XmlDeclaration);
         stringBuilder.Append(OpenXmlConstants.SstStartPrefix);
-        stringBuilder.Append(_strings.Count);
+        stringBuilder.Append(_referenceCount);
         stringBuilder.Append("\" uniqueCount=\"");
         stringBuilder.Append(_strings.Count);
         stringBuilder.Append("\">");
@@ -96,7 +106,7 @@ internal sealed class SharedStringsTable
         var stringBuilder = new StringBuilder(Math.Min(65536, _strings.Count * 64 + 256));
         stringBuilder.Append(OpenXmlConstants.XmlDeclaration);
         stringBuilder.Append(OpenXmlConstants.SstStartPrefix);
-        stringBuilder.Append(_strings.Count);
+        stringBuilder.Append(_referenceCount);
         stringBuilder.Append("\" uniqueCount=\"");
         stringBuilder.Append(_strings.Count);
         stringBuilder.Append("\">");

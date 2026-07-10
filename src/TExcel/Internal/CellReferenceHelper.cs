@@ -19,6 +19,16 @@ namespace TExcel.Internal;
 internal static class CellReferenceHelper
 {
     /// <summary>
+    /// Excel 工作表最大行数（XLSX 规范：1,048,576 行）。
+    /// </summary>
+    public const int MaxRowCount = 1_048_576;
+
+    /// <summary>
+    /// Excel 工作表最大列数（XLSX 规范：16,384 列，A-XFD）。
+    /// </summary>
+    public const int MaxColumnCount = 16_384;
+
+    /// <summary>
     /// 最大缓存列数（A-IV，共256列）
     /// </summary>
     private const int MaxCachedColumns = 256;
@@ -74,8 +84,7 @@ internal static class CellReferenceHelper
     /// <returns>Excel 列名字符串</returns>
     private static string CalculateColumnName(int columnIndex)
     {
-        if (columnIndex < 0)
-            throw new ArgumentOutOfRangeException(nameof(columnIndex), "Column index cannot be negative");
+        ValidateColumnIndex(columnIndex);
 
         Span<char> buffer = stackalloc char[3];
         var length = FormatColumnName(columnIndex, buffer);
@@ -92,8 +101,7 @@ internal static class CellReferenceHelper
     /// <exception cref="ArgumentOutOfRangeException">列索引为负数或缓冲区不足</exception>
     public static int FormatColumnName(int columnIndex, Span<char> destination)
     {
-        if (columnIndex < 0)
-            throw new ArgumentOutOfRangeException(nameof(columnIndex), "Column index cannot be negative");
+        ValidateColumnIndex(columnIndex);
 
         if (destination.Length < 3)
             throw new ArgumentOutOfRangeException(nameof(destination), "Buffer requires at least 3 characters");
@@ -130,11 +138,8 @@ internal static class CellReferenceHelper
     /// <exception cref="ArgumentOutOfRangeException">索引为负数或缓冲区不足</exception>
     public static int FormatCellReference(int rowIndex, int columnIndex, Span<char> destination)
     {
-        if (rowIndex < 0)
-            throw new ArgumentOutOfRangeException(nameof(rowIndex), "Row index cannot be negative");
-
-        if (columnIndex < 0)
-            throw new ArgumentOutOfRangeException(nameof(columnIndex), "Column index cannot be negative");
+        ValidateRowIndex(rowIndex);
+        ValidateColumnIndex(columnIndex);
 
         if (destination.Length < 10)
             throw new ArgumentOutOfRangeException(nameof(destination), "Buffer requires at least 10 characters");
@@ -163,6 +168,30 @@ internal static class CellReferenceHelper
         Span<char> buffer = stackalloc char[10];
         var length = FormatCellReference(rowIndex, columnIndex, buffer);
         sb.Append(buffer.Slice(0, length));
+    }
+
+    /// <summary>
+    /// 验证零基行索引是否在 XLSX 支持范围内。
+    /// </summary>
+    public static void ValidateRowIndex(int rowIndex)
+    {
+        if (rowIndex < 0)
+            throw new ArgumentOutOfRangeException(nameof(rowIndex), "Row index cannot be negative");
+
+        if (rowIndex >= MaxRowCount)
+            throw new ArgumentOutOfRangeException(nameof(rowIndex), $"Row index cannot exceed {MaxRowCount - 1}");
+    }
+
+    /// <summary>
+    /// 验证零基列索引是否在 XLSX 支持范围内。
+    /// </summary>
+    public static void ValidateColumnIndex(int columnIndex)
+    {
+        if (columnIndex < 0)
+            throw new ArgumentOutOfRangeException(nameof(columnIndex), "Column index cannot be negative");
+
+        if (columnIndex >= MaxColumnCount)
+            throw new ArgumentOutOfRangeException(nameof(columnIndex), $"Column index cannot exceed {MaxColumnCount - 1}");
     }
 
     /// <summary>
@@ -195,7 +224,9 @@ internal static class CellReferenceHelper
             }
         }
 
-        return result - 1;
+        var columnIndex = result - 1;
+        ValidateColumnIndex(columnIndex);
+        return columnIndex;
     }
 
     /// <summary>
@@ -239,7 +270,11 @@ internal static class CellReferenceHelper
         if (!int.TryParse(cellReference.AsSpan(position), out var rowIndex))
             throw new ArgumentException($"Invalid cell reference: {cellReference}", nameof(cellReference));
 
-        return (rowIndex - 1, columnIndex - 1);
+        rowIndex--;
+        columnIndex--;
+        ValidateRowIndex(rowIndex);
+        ValidateColumnIndex(columnIndex);
+        return (rowIndex, columnIndex);
     }
 
     /// <summary>
@@ -286,6 +321,8 @@ internal static class CellReferenceHelper
 
         rowIndex--;
         columnIndex--;
+        ValidateRowIndex(rowIndex);
+        ValidateColumnIndex(columnIndex);
     }
 
     /// <summary>
@@ -334,7 +371,7 @@ internal static class CellReferenceHelper
 
         rowIndex--;
         columnIndex--;
-        return true;
+        return rowIndex >= 0 && rowIndex < MaxRowCount && columnIndex >= 0 && columnIndex < MaxColumnCount;
     }
 
     /// <summary>
@@ -377,6 +414,6 @@ internal static class CellReferenceHelper
             return false;
 
         columnIndex--;
-        return true;
+        return columnIndex >= 0 && columnIndex < MaxColumnCount;
     }
 }
