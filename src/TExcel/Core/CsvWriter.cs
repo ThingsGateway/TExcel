@@ -536,15 +536,44 @@ public sealed class CsvWriter : IExcelWriter
         return stringBuilder.ToString();
     }
 
+    /// <summary>
+    /// 中和电子表格公式前缀后执行标准 CSV 引号转义，避免导出内容被当作公式执行。
+    /// </summary>
     private static string EscapeCsvField(string? value)
     {
         if (string.IsNullOrEmpty(value))
             return string.Empty;
 
+        value = NeutralizeSpreadsheetFormula(value);
         if (value.IndexOfAny([',', '"', '\r', '\n']) < 0)
             return value;
 
         return "\"" + value.Replace("\"", "\"\"") + "\"";
+    }
+
+    /// <summary>
+    /// 为危险公式前缀、前导空白绕过和控制字符添加文本标记，同时保留能够按不变区域性解析的合法正负数值。
+    /// </summary>
+    private static string NeutralizeSpreadsheetFormula(string value)
+    {
+        var prefixIndex = 0;
+        while (prefixIndex < value.Length && value[prefixIndex] is ' ' or '\u00a0')
+        {
+            prefixIndex++;
+        }
+
+        var first = value[0];
+        var prefix = prefixIndex < value.Length ? value[prefixIndex] : first;
+        if (first is not ('\t' or '\r' or '\n') && prefix is not ('=' or '+' or '-' or '@'))
+            return value;
+
+        if (prefix is '+' or '-' &&
+            decimal.TryParse(value, NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out _))
+        {
+            return value;
+        }
+
+        return $"'{value}";
     }
 
     private static List<(string Name, PropertyInfo Property, int Order, string? Format)> GetColumns<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T>()

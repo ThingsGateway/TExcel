@@ -95,6 +95,35 @@ public sealed class CsvWriterTests : IDisposable
         Assert.Contains("2026-07-02 08:30:00.000", content);
     }
 
+    /// <summary>
+    /// CSV 字符串字段应中和公式前缀，同时保留合法的有符号数值文本。
+    /// </summary>
+    [Fact]
+    public void WriteSheet_DangerousFormulaPrefixes_ShouldBeNeutralized()
+    {
+        var filePath = Path.Combine(_testDirectory, "formula.csv");
+        var data = new List<Dictionary<string, object?>>
+        {
+            new()
+            {
+                ["Formula"] = "=SUM(A1:A2)",
+                ["Command"] = "@cmd",
+                ["SpacedFormula"] = "  =1+1",
+                ["LineFeedFormula"] = "\n=1+1",
+                ["Number"] = "-12.5"
+            }
+        };
+
+        Excel.SaveAsCsv(filePath, data);
+
+        var content = File.ReadAllText(filePath, Encoding.UTF8);
+        Assert.Contains("'=SUM(A1:A2)", content);
+        Assert.Contains("'@cmd", content);
+        Assert.Contains("'  =1+1", content);
+        Assert.Contains("'\n=1+1", content);
+        Assert.Contains("-12.5", content);
+    }
+
     private sealed class CsvModel
     {
         [ExcelColumn("Identifier", Order = 0)]
