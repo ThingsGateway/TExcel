@@ -251,5 +251,5 @@ dotnet run -c Release
 
 - Gitee: https://gitee.com/diego2098/ThingsGateway
 - GitHub: https://github.com/kimdiego2098/ThingsGateway
-- 文档: https://thingsgateway.cn/
+- 文档: https://runtime.thingsgateway.cn/
 - QQ群: 605534569
