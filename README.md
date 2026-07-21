@@ -1,4 +1,4 @@
-﻿<h1 align="center">TExcel - 高性能 .NET Excel 读写库</h1>
+<h1 align="center">TExcel - 高性能 .NET Excel 读写库</h1>
 
 <div align="center">
 
@@ -139,6 +139,24 @@ writer.WriteSheet(orders, "Orders");
 writer.Complete();
 ```
 
+**应用列宽、冻结列和单元格填充：**
+
+```csharp
+Excel.ApplyWorksheetDesign("output.xlsx", new ExcelWorksheetDesign
+{
+    Columns =
+    [
+        new() { WidthPixels = 220 },
+        new() { WidthPixels = 180 }
+    ],
+    FrozenColumnCount = 1,
+    CellFills =
+    [
+        new() { RowNumber = 2, ColumnNumber = 1, Color = "#F56C6C" }
+    ]
+});
+```
+
 #### 读取 Excel
 
 **实体列表读取：**
@@ -212,6 +230,7 @@ public class User
 | `Excel.GetSheets(path)` | 获取所有 Sheet 信息 |
 | `Excel.CreateWriter(path)` | 创建写入器（支持多 Sheet） |
 | `Excel.CreateReader(path)` | 创建读取器 |
+| `Excel.ApplyWorksheetDesign(path, design)` | 应用列宽、冻结列和单元格填充 |
 
 所有方法均支持异步版本和 Stream 参数。
 
