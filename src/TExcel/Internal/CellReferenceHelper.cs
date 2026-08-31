@@ -16,7 +16,7 @@ namespace TExcel.Internal;
 /// 单元格引用辅助类，提供列名转换和单元格引用生成功能。
 /// 使用栈上分配避免 GC 压力
 /// </summary>
-internal static class CellReferenceHelper
+public static class CellReferenceHelper
 {
     /// <summary>
     /// Excel 工作表最大行数（XLSX 规范：1,048,576 行）。

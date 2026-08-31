@@ -12,6 +12,8 @@ using System.IO.Compression;
 using System.Reflection;
 using System.Xml.Linq;
 
+using TExcel.Internal;
+
 namespace TExcel.Test;
 
 public sealed class OpenXmlCompatibilityFixTests : IDisposable
@@ -132,15 +134,10 @@ public sealed class OpenXmlCompatibilityFixTests : IDisposable
     [Fact]
     public void CellReference_RowAndColumnLimits_ShouldThrow()
     {
-        var helperType = typeof(Excel).Assembly.GetType("TExcel.Internal.CellReferenceHelper", throwOnError: true)!;
-        var getCellReference = helperType.GetMethod("GetCellReference", BindingFlags.Public | BindingFlags.Static)!;
+        Assert.Equal("XFD1048576", CellReferenceHelper.GetCellReference(1_048_575, 16_383));
 
-        Assert.Equal("XFD1048576", getCellReference.Invoke(null, [1_048_575, 16_383]));
-
-        var rowException = Assert.Throws<TargetInvocationException>(() => getCellReference.Invoke(null, [1_048_576, 0]));
-        var columnException = Assert.Throws<TargetInvocationException>(() => getCellReference.Invoke(null, [0, 16_384]));
-        Assert.IsType<ArgumentOutOfRangeException>(rowException.InnerException);
-        Assert.IsType<ArgumentOutOfRangeException>(columnException.InnerException);
+        Assert.Throws<ArgumentOutOfRangeException>(() => CellReferenceHelper.GetCellReference(1_048_576, 0));
+        Assert.Throws<ArgumentOutOfRangeException>(() => CellReferenceHelper.GetCellReference(0, 16_384));
     }
 
     [Fact]
