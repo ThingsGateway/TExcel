@@ -21,6 +21,16 @@ public sealed class ExcelWorksheetDesign
     /// 从左侧开始冻结的连续列数。
     /// </summary>
     public int FrozenColumnCount { get; init; }
+    /// <summary>从顶部冻结的连续行数，可与冻结列同时使用。</summary>
+    public int FrozenRowCount { get; init; }
+    /// <summary>对实际数据矩形启用筛选，首行作为列头；空表不产生虚构数据行。</summary>
+    public bool AutoFilter { get; init; }
+    /// <summary>打印时在每页重复首行列头。</summary>
+    public bool RepeatHeaderRow { get; init; }
+    /// <summary>按一页宽度打印，纵向页数由实际数据决定。</summary>
+    public bool FitToPageWidth { get; init; }
+    /// <summary>打印使用横向纸张，默认纵向。</summary>
+    public bool Landscape { get; init; }
 
     /// <summary>
     /// 按工作表绝对行列位置应用的单元格填充。
@@ -37,6 +47,8 @@ public sealed class ExcelColumnDesign
     /// 列宽像素值，由 TExcel 转换为 OpenXML 列宽单位。
     /// </summary>
     public double WidthPixels { get; init; }
+    /// <summary>仅应用于数字单元格的显示格式，不修改原数值、不把文本身份转换成数字。</summary>
+    public string? NumberFormat { get; init; }
 }
 
 /// <summary>
@@ -108,8 +120,10 @@ public static partial class Excel
             throw new ArgumentException("Excel 设计要求流同时支持读取、写入和定位。", nameof(stream));
         if (design.WorksheetIndex < 1)
             throw new ArgumentOutOfRangeException(nameof(design), "工作表序号必须从一开始计数。");
-        if (design.FrozenColumnCount < 0)
-            throw new ArgumentOutOfRangeException(nameof(design), "冻结列数不能小于零。");
+        if (design.FrozenColumnCount is < 0 or > 16383 || design.FrozenRowCount is < 0 or > 1048575)
+            throw new ArgumentOutOfRangeException(nameof(design), "冻结行列数超出工作表范围。");
+        if (design.Columns.Any(column => column.NumberFormat is not null && string.IsNullOrWhiteSpace(column.NumberFormat)))
+            throw new ArgumentException("数字格式不能为空白。", nameof(design));
         if (design.Columns.Any(column => !double.IsFinite(column.WidthPixels) || column.WidthPixels <= 0))
             throw new ArgumentOutOfRangeException(nameof(design), "列宽必须是大于零的有限像素值。");
         if (design.CellFills.Any(fill => fill.RowNumber < 1 || fill.ColumnNumber < 1 || !IsHexColor(fill.Color)))
@@ -132,6 +146,9 @@ public static partial class Excel
             ?? throw new InvalidDataException("Excel 工作表数据不存在。");
 
         ApplyColumnLayout(worksheet, worksheetNamespace, sheetData, design);
+        ApplyReportLayout(archive, worksheet, worksheetNamespace, sheetData, design);
+        if (design.Columns.Any(column => column.NumberFormat is not null))
+            ApplyNumberFormats(archive, worksheetNamespace, sheetData, design.Columns);
         if (design.CellFills.Count > 0)
             ApplyCellFills(archive, worksheetNamespace, sheetData, design.CellFills);
         ReplaceDesignXml(worksheetEntry, worksheet);
@@ -169,7 +186,7 @@ public static partial class Excel
         var sheetViews = worksheet.Root?.Element(spreadsheetNamespace + "sheetViews");
         var sheetView = sheetViews?.Element(spreadsheetNamespace + "sheetView");
         sheetView?.Element(spreadsheetNamespace + "pane")?.Remove();
-        if (design.FrozenColumnCount == 0)
+        if (design.FrozenColumnCount == 0 && design.FrozenRowCount == 0)
             return;
 
         if (sheetViews is null)
@@ -182,12 +199,113 @@ public static partial class Excel
             sheetView = new XElement(spreadsheetNamespace + "sheetView", new XAttribute("workbookViewId", 0));
             sheetViews.Add(sheetView);
         }
-        sheetView.AddFirst(
-            new XElement(spreadsheetNamespace + "pane",
-                new XAttribute("xSplit", design.FrozenColumnCount),
-                new XAttribute("topLeftCell", $"{GetExcelColumnName(design.FrozenColumnCount + 1)}1"),
-                new XAttribute("activePane", "topRight"),
-                new XAttribute("state", "frozen")));
+        sheetView.Elements(spreadsheetNamespace + "selection").Remove();
+        var activePane = design.FrozenRowCount > 0 ? design.FrozenColumnCount > 0 ? "bottomRight" : "bottomLeft" : "topRight";
+        var firstCell = $"{GetExcelColumnName(design.FrozenColumnCount + 1)}{design.FrozenRowCount + 1}";
+        sheetView.AddFirst(new XElement(spreadsheetNamespace + "pane",
+            design.FrozenColumnCount > 0 ? new XAttribute("xSplit", design.FrozenColumnCount) : null,
+            design.FrozenRowCount > 0 ? new XAttribute("ySplit", design.FrozenRowCount) : null,
+            new XAttribute("topLeftCell", firstCell), new XAttribute("activePane", activePane), new XAttribute("state", "frozen")));
+        sheetView.Add(new XElement(spreadsheetNamespace + "selection", new XAttribute("pane", activePane),
+            new XAttribute("activeCell", firstCell), new XAttribute("sqref", firstCell)));
+    }
+
+    /// <summary>按实际单元格范围设置筛选及打印参数，打印标题中的工作表名称使用公式转义。</summary>
+    private static void ApplyReportLayout(ZipArchive archive, XDocument worksheet, XNamespace ns, XElement sheetData, ExcelWorksheetDesign design)
+    {
+        var root = worksheet.Root!;
+        var rows = sheetData.Elements(ns + "row");
+        var lastRow = rows.Select(row => (int?)row.Attribute("r") ?? 0).DefaultIfEmpty().Max();
+        var lastColumn = sheetData.Descendants(ns + "c").Select(cell => ColumnIndex((string?)cell.Attribute("r"))).DefaultIfEmpty().Max();
+        root.Element(ns + "autoFilter")?.Remove();
+        if (design.AutoFilter && lastRow > 0 && lastColumn > 0)
+            sheetData.AddAfterSelf(new XElement(ns + "autoFilter", new XAttribute("ref", $"A1:{GetExcelColumnName(lastColumn)}{lastRow}")));
+        if (design.FitToPageWidth)
+        {
+            var properties = root.Element(ns + "sheetPr");
+            if (properties is null) { properties = new XElement(ns + "sheetPr"); root.AddFirst(properties); }
+            var setupProperties = properties.Element(ns + "pageSetUpPr");
+            if (setupProperties is null) { setupProperties = new XElement(ns + "pageSetUpPr"); properties.Add(setupProperties); }
+            setupProperties.SetAttributeValue("fitToPage", 1);
+        }
+        if (design.FitToPageWidth || design.Landscape || design.RepeatHeaderRow)
+        {
+            root.Element(ns + "pageMargins")?.Remove();
+            root.Element(ns + "pageSetup")?.Remove();
+            var anchor = root.Elements().Last(element => element.Name == ns + "sheetData" || element.Name == ns + "autoFilter"
+                || element.Name == ns + "mergeCells" || element.Name == ns + "printOptions");
+            var margins = new XElement(ns + "pageMargins", new XAttribute("left", 0.3), new XAttribute("right", 0.3),
+                new XAttribute("top", 0.5), new XAttribute("bottom", 0.5), new XAttribute("header", 0.2), new XAttribute("footer", 0.2));
+            anchor.AddAfterSelf(margins);
+            margins.AddAfterSelf(new XElement(ns + "pageSetup", new XAttribute("paperSize", 9),
+                new XAttribute("orientation", design.Landscape ? "landscape" : "portrait"),
+                design.FitToPageWidth ? new XAttribute("fitToWidth", 1) : null, design.FitToPageWidth ? new XAttribute("fitToHeight", 0) : null));
+        }
+        if (!design.RepeatHeaderRow) return;
+        var entry = archive.GetEntry("xl/workbook.xml") ?? throw new InvalidDataException("Excel 工作簿条目不存在。");
+        var workbook = LoadDesignXml(entry);
+        var sheets = workbook.Root!.Element(ns + "sheets")!;
+        var sheet = sheets.Elements(ns + "sheet").ElementAt(design.WorksheetIndex - 1);
+        var names = workbook.Root.Element(ns + "definedNames");
+        if (names is null) { names = new XElement(ns + "definedNames"); sheets.AddAfterSelf(names); }
+        names.Elements(ns + "definedName").Where(item => (string?)item.Attribute("name") == "_xlnm.Print_Titles"
+            && (int?)item.Attribute("localSheetId") == design.WorksheetIndex - 1).Remove();
+        names.Add(new XElement(ns + "definedName", new XAttribute("name", "_xlnm.Print_Titles"),
+            new XAttribute("localSheetId", design.WorksheetIndex - 1), $"'{((string)sheet.Attribute("name")!).Replace("'", "''", StringComparison.Ordinal)}'!$1:$1"));
+        ReplaceDesignXml(entry, workbook);
+    }
+
+    /// <summary>以列格式克隆数字单元格样式，保留已有日期、填充及边框，且不舍入存储数值。</summary>
+    private static void ApplyNumberFormats(ZipArchive archive, XNamespace ns, XElement sheetData, IReadOnlyList<ExcelColumnDesign> columns)
+    {
+        var entry = archive.GetEntry("xl/styles.xml") ?? throw new InvalidDataException("Excel 样式条目不存在。");
+        var styles = LoadDesignXml(entry);
+        var formats = styles.Root!.Element(ns + "numFmts");
+        if (formats is null) { formats = new XElement(ns + "numFmts"); styles.Root.AddFirst(formats); }
+        var xfs = styles.Root.Element(ns + "cellXfs") ?? throw new InvalidDataException("Excel 单元格格式不存在。");
+        var existing = xfs.Elements(ns + "xf").ToList();
+        var numbers = formats.Elements(ns + "numFmt").ToDictionary(item => (string)item.Attribute("formatCode")!, item => (int)item.Attribute("numFmtId")!, StringComparer.Ordinal);
+        var nextId = Math.Max(164, numbers.Values.DefaultIfEmpty(163).Max() + 1);
+        var cache = new Dictionary<(int Style, string Format), int>();
+        foreach (var cell in sheetData.Descendants(ns + "c"))
+        {
+            var column = ColumnIndex((string?)cell.Attribute("r"));
+            if (column < 1 || column > columns.Count || columns[column - 1].NumberFormat is not { } format
+                || cell.Element(ns + "v") is null || (string?)cell.Attribute("t") is not (null or "n")) continue;
+            var baseId = (int?)cell.Attribute("s") ?? 0;
+            if (!cache.TryGetValue((baseId, format), out var styleId))
+            {
+                if (!numbers.TryGetValue(format, out var numberId))
+                {
+                    numberId = nextId++; numbers[format] = numberId;
+                    formats.Add(new XElement(ns + "numFmt", new XAttribute("numFmtId", numberId), new XAttribute("formatCode", format)));
+                }
+                if ((int?)existing[baseId].Attribute("numFmtId") == numberId)
+                {
+                    cache[(baseId, format)] = baseId;
+                    continue;
+                }
+                var style = new XElement(existing[baseId]);
+                style.SetAttributeValue("numFmtId", numberId); style.SetAttributeValue("applyNumberFormat", 1);
+                styleId = existing.Count; existing.Add(style); xfs.Add(style); cache[(baseId, format)] = styleId;
+            }
+            cell.SetAttributeValue("s", styleId);
+        }
+        formats.SetAttributeValue("count", formats.Elements().Count());
+        xfs.SetAttributeValue("count", existing.Count);
+        ReplaceDesignXml(entry, styles);
+    }
+
+    /// <summary>解析单元格引用的列号，不将行号或空引用误计为列。</summary>
+    private static int ColumnIndex(string? reference)
+    {
+        var value = 0;
+        foreach (var character in reference ?? string.Empty)
+        {
+            if (character is < 'A' or > 'Z') break;
+            value = checked(value * 26 + character - 'A' + 1);
+        }
+        return value;
     }
 
     /// <summary>
