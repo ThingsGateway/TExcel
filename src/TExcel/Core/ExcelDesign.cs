@@ -49,6 +49,8 @@ public sealed class ExcelColumnDesign
     public double WidthPixels { get; init; }
     /// <summary>仅应用于数字单元格的显示格式，不修改原数值、不把文本身份转换成数字。</summary>
     public string? NumberFormat { get; init; }
+    /// <summary>按本列宽度换行，并扩展实际行高以完整显示文本。</summary>
+    public bool WrapText { get; init; }
 }
 
 /// <summary>
@@ -151,6 +153,8 @@ public static partial class Excel
             ApplyNumberFormats(archive, worksheetNamespace, sheetData, design.Columns);
         if (design.CellFills.Count > 0)
             ApplyCellFills(archive, worksheetNamespace, sheetData, design.CellFills);
+        if (design.Columns.Any(column => column.WrapText))
+            ApplyWrappedColumns(archive, worksheetNamespace, sheetData, design.Columns);
         ReplaceDesignXml(worksheetEntry, worksheet);
     }
 

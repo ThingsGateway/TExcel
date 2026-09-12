@@ -8,6 +8,38 @@ namespace TExcel.Test;
 /// </summary>
 public sealed class ExcelDesignTests
 {
+    /// <summary>长中文状态换行后打印行高必须扩展，重复应用不重复样式，并保留金额精度与文本身份。</summary>
+    [Fact]
+    public async Task WrappedColumnsKeepValuesAndExpandPrintedRows()
+    {
+        using var stream = new MemoryStream();
+        var description = "全量账本电量平衡，实际读数未覆盖账期精确边界，请核实采样覆盖与未分配电量。";
+        await using (var writer = new ExcelWriter(stream, leaveOpen: true))
+            await writer.WriteSheetAsync(new[] { new Dictionary<string, object?> { ["核对说明"] = description, ["金额"] = 1.23456789m, ["标识"] = "123456789012345678" } });
+        var design = new ExcelWorksheetDesign { Columns = [new() { WidthPixels = 120, WrapText = true },
+            new() { WidthPixels = 100, NumberFormat = "0.0000" }, new() { WidthPixels = 170 }] };
+        Excel.ApplyWorksheetDesign(stream, design);
+        int count;
+        using (var first = new ZipArchive(stream, ZipArchiveMode.Read, leaveOpen: true))
+            count = LoadEntryXml(first, "xl/styles.xml").Descendants().Count(item => item.Name.LocalName == "xf");
+        Excel.ApplyWorksheetDesign(stream, design);
+        using var archive = new ZipArchive(stream, ZipArchiveMode.Read, leaveOpen: true);
+        var sheet = LoadEntryXml(archive, "xl/worksheets/sheet1.xml");
+        var styles = LoadEntryXml(archive, "xl/styles.xml");
+        var ns = sheet.Root!.Name.Namespace;
+        Assert.True((double?)sheet.Descendants(ns + "row").Single(row => (int?)row.Attribute("r") == 2).Attribute("ht") > 60);
+        Assert.Equal(count, styles.Descendants(ns + "xf").Count());
+        var text = sheet.Descendants(ns + "c").Single(cell => (string?)cell.Attribute("r") == "A2");
+        var strings = LoadEntryXml(archive, "xl/sharedStrings.xml").Root!.Elements(ns + "si").ToArray();
+        Assert.Equal(description, strings[(int)text.Element(ns + "v")!].Value);
+        var style = styles.Root!.Element(ns + "cellXfs")!.Elements().ElementAt((int)text.Attribute("s")!);
+        Assert.Equal("1", (string?)style.Element(ns + "alignment")!.Attribute("wrapText"));
+        Assert.Equal("1.23456789", sheet.Descendants(ns + "c").Single(cell => (string?)cell.Attribute("r") == "B2").Element(ns + "v")!.Value);
+        var identity = sheet.Descendants(ns + "c").Single(cell => (string?)cell.Attribute("r") == "C2");
+        Assert.Equal("s", (string?)identity.Attribute("t"));
+        Assert.Equal("123456789012345678", strings[(int)identity.Element(ns + "v")!].Value);
+    }
+
     /// <summary>费用报表设置必须保留高精度数值和空值，筛选范围不含伪行，重复应用不重复定义打印标题。</summary>
     [Fact]
     public async Task ReportDesignPreservesValuesAndWritesFilterFreezeAndPrintSettings()
