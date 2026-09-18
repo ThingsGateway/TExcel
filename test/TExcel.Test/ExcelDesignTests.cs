@@ -16,8 +16,11 @@ public sealed class ExcelDesignTests
         var description = "全量账本电量平衡，实际读数未覆盖账期精确边界，请核实采样覆盖与未分配电量。";
         await using (var writer = new ExcelWriter(stream, leaveOpen: true))
             await writer.WriteSheetAsync(new[] { new Dictionary<string, object?> { ["核对说明"] = description, ["金额"] = 1.23456789m, ["标识"] = "123456789012345678" } });
-        var design = new ExcelWorksheetDesign { Columns = [new() { WidthPixels = 120, WrapText = true },
-            new() { WidthPixels = 100, NumberFormat = "0.0000" }, new() { WidthPixels = 170 }] };
+        var design = new ExcelWorksheetDesign
+        {
+            Columns = [new() { WidthPixels = 120, WrapText = true },
+            new() { WidthPixels = 100, NumberFormat = "0.0000" }, new() { WidthPixels = 170 }]
+        };
         Excel.ApplyWorksheetDesign(stream, design);
         int count;
         using (var first = new ZipArchive(stream, ZipArchiveMode.Read, leaveOpen: true))
@@ -53,7 +56,12 @@ public sealed class ExcelDesignTests
             }, "Owner's bill");
         var design = new ExcelWorksheetDesign
         {
-            FrozenRowCount = 1, FrozenColumnCount = 1, AutoFilter = true, RepeatHeaderRow = true, FitToPageWidth = true, Landscape = true,
+            FrozenRowCount = 1,
+            FrozenColumnCount = 1,
+            AutoFilter = true,
+            RepeatHeaderRow = true,
+            FitToPageWidth = true,
+            Landscape = true,
             Columns = [new() { WidthPixels = 240 }, new() { WidthPixels = 130, NumberFormat = "0.000" }, new() { WidthPixels = 130, NumberFormat = "0.0000" }]
         };
         Excel.ApplyWorksheetDesign(stream, design);
