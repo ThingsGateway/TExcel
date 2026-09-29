@@ -8,7 +8,7 @@
 
 **轻量级、高性能、低内存占用的 Excel 读写库，支持 AOT 编译**
 
-**ThingsGateway** 生态系统中的 **Excel** 组件
+**TGateway** 生态系统中的 **Excel** 组件
 
 </div>
 
@@ -268,7 +268,7 @@ dotnet run -c Release
 
 ### 相关链接
 
-- Gitee: https://gitee.com/diego2098/ThingsGateway
+- Gitee: https://gitee.com/ThingsGateway/ThingsGateway
 - GitHub: https://github.com/kimdiego2098/ThingsGateway
 - 文档: https://runtime.thingsgateway.cn/
 - QQ群: 605534569
