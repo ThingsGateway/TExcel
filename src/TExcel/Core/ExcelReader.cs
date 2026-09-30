@@ -315,7 +315,8 @@ public sealed class ExcelReader : IExcelReader
                     continue;
                 }
 
-                var stringBuilder = new StringBuilder();
+                string? text = null;
+                StringBuilder? stringBuilder = null;
                 var elementDepth = reader.Depth;
 
                 while (reader.Read())
@@ -325,11 +326,15 @@ public sealed class ExcelReader : IExcelReader
 
                     if (reader.NodeType == XmlNodeType.Element && reader.LocalName == "t")
                     {
-                        stringBuilder.Append(reader.ReadString());
+                        var segment = reader.ReadString();
+                        if (text == null)
+                            text = segment;
+                        else
+                            (stringBuilder ??= new StringBuilder(text)).Append(segment);
                     }
                 }
 
-                _sharedStrings[index++] = stringBuilder.ToString();
+                _sharedStrings[index++] = DecodeOpenXmlEscape(stringBuilder?.ToString() ?? text ?? string.Empty);
             }
         }
     }
@@ -1148,8 +1153,11 @@ public sealed class ExcelReader : IExcelReader
             }
             else if (cellType == "inlineStr" && reader.NodeType == XmlNodeType.Element && reader.LocalName == "t")
             {
-                inlineStringBuilder ??= new StringBuilder();
-                inlineStringBuilder.Append(reader.ReadElementContentAsString());
+                var segment = reader.ReadElementContentAsString();
+                if (value == null)
+                    value = segment;
+                else
+                    (inlineStringBuilder ??= new StringBuilder(value)).Append(segment);
             }
         }
 
@@ -1163,7 +1171,7 @@ public sealed class ExcelReader : IExcelReader
         {
             EnsureSharedStringsLoaded();
             if (_sharedStrings!.TryGetValue(sharedStringIndex, out var sharedString))
-                return DecodeOpenXmlEscape(sharedString);
+                return sharedString;
         }
 
         if (cellType == "b")
@@ -1205,8 +1213,11 @@ public sealed class ExcelReader : IExcelReader
             }
             else if (cellType == "inlineStr" && reader.NodeType == XmlNodeType.Element && reader.LocalName == "t")
             {
-                inlineStringBuilder ??= new StringBuilder();
-                inlineStringBuilder.Append(await reader.ReadElementContentAsStringAsync().ConfigureAwait(false));
+                var segment = await reader.ReadElementContentAsStringAsync().ConfigureAwait(false);
+                if (value == null)
+                    value = segment;
+                else
+                    (inlineStringBuilder ??= new StringBuilder(value)).Append(segment);
             }
         }
 
@@ -1220,7 +1231,7 @@ public sealed class ExcelReader : IExcelReader
         {
             EnsureSharedStringsLoaded();
             if (_sharedStrings!.TryGetValue(sharedStringIndex, out var sharedString))
-                return DecodeOpenXmlEscape(sharedString);
+                return sharedString;
         }
 
         if (cellType == "b")
@@ -1230,28 +1241,37 @@ public sealed class ExcelReader : IExcelReader
     }
 
     /// <summary>
-    /// 解码 OpenXML 转义序列。Excel 使用 _xHHHH_ 格式表示特殊字符，
-    /// 其中 HHHH 是字符的 Unicode 码点的十六进制表示（如 _x000D_ 表示回车符）
+    /// 仅在找到合法转义后创建结果；普通下划线文本保留原实例，解码后的文本不再递归解释。
     /// </summary>
     /// <param name="value">需要解码的字符串</param>
     /// <returns>解码后的字符串</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static string DecodeOpenXmlEscape(string value)
     {
-        if (!value.Contains('_'))
+        var firstEscape = -1;
+        for (var index = value.IndexOf('_'); index >= 0 && index + 7 <= value.Length; index = value.IndexOf('_', index + 1))
+        {
+            if (value[index + 1] == 'x' && value[index + 6] == '_'
+                && ushort.TryParse(value.AsSpan(index + 2, 4), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out _))
+            {
+                firstEscape = index;
+                break;
+            }
+        }
+        if (firstEscape < 0)
             return value;
 
         var result = new StringBuilder(value.Length);
+        result.Append(value.AsSpan(0, firstEscape));
         var length = value.Length;
-        var i = 0;
+        var i = firstEscape;
 
         while (i < length)
         {
             if (i + 7 <= length && value[i] == '_' && value[i + 1] == 'x' && value[i + 6] == '_')
             {
-                // 尝试解析 _xHHHH_ 格式
                 var hexStr = value.AsSpan(i + 2, 4);
-                if (int.TryParse(hexStr, System.Globalization.NumberStyles.HexNumber, null, out var codePoint))
+                if (ushort.TryParse(hexStr, NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out var codePoint))
                 {
                     result.Append((char)codePoint);
                     i += 7;
