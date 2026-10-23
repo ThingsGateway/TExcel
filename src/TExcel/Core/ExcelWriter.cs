@@ -165,6 +165,7 @@ public sealed class ExcelWriter : IExcelWriter
         var sheetFileName = AddSheet(sheetName);
 
         WriteSheetInternal(data, columns, sheetFileName, printHeader, cancellationToken);
+        SetTypedEnumColumns(columns, printHeader);
     }
 
     /// <summary>
@@ -196,6 +197,7 @@ public sealed class ExcelWriter : IExcelWriter
         var sheetFileName = AddSheet(sheetName);
 
         await WriteSheetInternalAsync(data, columns, sheetFileName, printHeader, cancellationToken).ConfigureAwait(false);
+        SetTypedEnumColumns(columns, printHeader);
     }
 
     /// <summary>
@@ -220,6 +222,7 @@ public sealed class ExcelWriter : IExcelWriter
         var sheetFileName = AddSheet(sheetName);
 
         await WriteSheetInternalAsync(data, columns, sheetFileName, printHeader, cancellationToken).ConfigureAwait(false);
+        SetTypedEnumColumns(columns, printHeader);
     }
 
     /// <summary>
@@ -416,7 +419,7 @@ public sealed class ExcelWriter : IExcelWriter
         return ValueTask.CompletedTask;
     }
 
-    private string AddSheet(string sheetName)
+    private string AddSheet(string sheetName, bool hidden = false)
     {
         ValidateSheetName(sheetName);
 
@@ -425,7 +428,7 @@ public sealed class ExcelWriter : IExcelWriter
 
         var sheetIndex = _sheets.Count;
         var sheetFileName = $"sheet{sheetIndex + 1}.xml";
-        _sheets.Add(new SheetInfo(sheetName, sheetIndex));
+        _sheets.Add(new SheetInfo(sheetName, sheetIndex) { IsHidden = hidden });
         _sheetFiles.Add(sheetFileName);
         return sheetFileName;
     }
@@ -599,7 +602,7 @@ public sealed class ExcelWriter : IExcelWriter
     {
         if (_openSheetWriter != null)
         {
-            _openSheetWriter.Write(Internal.OpenXmlConstants.WorksheetEnd);
+            _openSheetWriter.Write(BuildWorksheetEnd());
             _openSheetWriter.Dispose();
             _openSheetWriter = null;
         }
@@ -612,6 +615,7 @@ public sealed class ExcelWriter : IExcelWriter
 
         _openSheetRowIndex = 0;
         _openSheetColumns = null;
+        _openSheetEnumColumns.Clear();
     }
 
     /// <summary>
@@ -621,7 +625,7 @@ public sealed class ExcelWriter : IExcelWriter
     {
         if (_openSheetWriter != null)
         {
-            await _openSheetWriter.WriteAsync(Internal.OpenXmlConstants.WorksheetEnd).ConfigureAwait(false);
+            await _openSheetWriter.WriteAsync(BuildWorksheetEnd()).ConfigureAwait(false);
             await _openSheetWriter.DisposeAsync().ConfigureAwait(false);
             _openSheetWriter = null;
         }
@@ -634,6 +638,7 @@ public sealed class ExcelWriter : IExcelWriter
 
         _openSheetRowIndex = 0;
         _openSheetColumns = null;
+        _openSheetEnumColumns.Clear();
     }
 
     /// <summary>
@@ -644,6 +649,160 @@ public sealed class ExcelWriter : IExcelWriter
     {
         if (_completed)
             throw new InvalidOperationException("Writer has been finalized, cannot continue writing");
+    }
+
+    /// <summary>每种枚举只保存一份名称列表，避免长列表超过 Excel 内联校验的长度限制。</summary>
+    private readonly Dictionary<Type, (string Name, List<string> Values)> _enumLists = [];
+
+    /// <summary>标志枚举按已出现的文本去重，保留实际使用的组合值且避免生成全部组合。</summary>
+    private readonly Dictionary<Type, HashSet<string>> _flagEnumValues = [];
+
+    /// <summary>同一标志枚举取值只转换一次文本，避免每个重复单元格重新分配组合字符串。</summary>
+    private readonly Dictionary<Enum, string> _flagEnumTexts = [];
+
+    /// <summary>枚举单元格通过哈希查找复用当前列校验，关闭工作表时再按列号统一输出。</summary>
+    private readonly Dictionary<int, (Type Type, bool AllowBlank, int FirstRow)> _openSheetEnumColumns = [];
+
+    /// <summary>无表头导出从首行开始校验，包含表头时跳过首行。</summary>
+    private int _openSheetFirstDataRow = 2;
+
+    /// <summary>最终生成的选项表名称根据业务表名称避让，供命名区域引用。</summary>
+    private string? _enumOptionsSheetName;
+
+    /// <summary>为当前工作表指定枚举列；字典、空模板和本地化表头可显式提供列的真实类型。</summary>
+    /// <param name="columnIndex">从零开始的列索引。</param>
+    /// <param name="enumType">枚举或可空枚举类型。</param>
+    /// <param name="allowBlank">是否允许清空单元格。</param>
+    /// <param name="firstDataRow">从一开始的数据行号，校验一直覆盖至工作表末行。</param>
+    public void SetEnumColumn(int columnIndex, Type enumType, bool allowBlank = true, int firstDataRow = 2)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, typeof(ExcelWriter));
+        ThrowIfCompleted();
+        ArgumentNullException.ThrowIfNull(enumType);
+        if (_openSheetWriter == null)
+            throw new InvalidOperationException("请先写入工作表，再设置枚举列。");
+        if ((uint)columnIndex >= CellReferenceHelper.MaxColumnCount)
+            throw new ArgumentOutOfRangeException(nameof(columnIndex));
+        if (firstDataRow < 1 || firstDataRow > CellReferenceHelper.MaxRowCount)
+            throw new ArgumentOutOfRangeException(nameof(firstDataRow));
+
+        enumType = Nullable.GetUnderlyingType(enumType) ?? enumType;
+        if (!enumType.IsEnum)
+            throw new ArgumentException("列类型必须为枚举。", nameof(enumType));
+        if (_openSheetEnumColumns.TryGetValue(columnIndex, out var existing) && existing.Type != enumType)
+            throw new ArgumentException("同一列不能使用不同的枚举类型。", nameof(enumType));
+        if (!_enumLists.ContainsKey(enumType))
+        {
+            var values = Enum.GetNames(enumType);
+            if (values.Length == 0)
+                return;
+            ValidateColumnCount(_enumLists.Count + 1);
+            _enumLists.Add(enumType, ($"_TExcelEnum{_enumLists.Count + 1}", new List<string>(values)));
+            if (enumType.IsDefined(typeof(FlagsAttribute), inherit: false))
+                _flagEnumValues.Add(enumType, new HashSet<string>(values, StringComparer.Ordinal));
+        }
+
+        _openSheetEnumColumns[columnIndex] = (enumType, allowBlank, firstDataRow);
+    }
+
+    /// <summary>依据声明类型补齐空集合和全部为空的可空枚举列，不依赖首条数据推断。</summary>
+    private void SetTypedEnumColumns(List<(string Name, PropertyInfo Property, int Order, string? Format)> columns, bool printHeader)
+    {
+        for (var i = 0; i < columns.Count; i++)
+        {
+            var type = columns[i].Property.PropertyType;
+            var nullableType = Nullable.GetUnderlyingType(type);
+            if ((nullableType ?? type).IsEnum)
+                SetEnumColumn(i, type, allowBlank: nullableType != null, firstDataRow: printHeader ? 2 : 1);
+        }
+    }
+
+    /// <summary>在数据区域之后输出列表校验，使用命名区域跨表引用并保留新增行的下拉选择。</summary>
+    private string BuildWorksheetEnd()
+    {
+        if (_openSheetEnumColumns.Count == 0)
+            return OpenXmlConstants.WorksheetEnd;
+
+        var builder = new StringBuilder("</sheetData><dataValidations count=\"");
+        builder.Append(_openSheetEnumColumns.Count).Append("\">");
+        foreach (var column in _openSheetEnumColumns.OrderBy(static column => column.Key))
+        {
+            var name = CellReferenceHelper.GetColumnName(column.Key);
+            builder.Append("<dataValidation type=\"list\" errorStyle=\"stop\" showDropDown=\"0\" showErrorMessage=\"1\" allowBlank=\"")
+                .Append(column.Value.AllowBlank ? '1' : '0')
+                .Append("\" errorTitle=\"枚举值无效\" error=\"请选择下拉列表中的值。\" sqref=\"")
+                .Append(name).Append(column.Value.FirstRow).Append(':').Append(name).Append(CellReferenceHelper.MaxRowCount)
+                .Append("\"><formula1>").Append(_enumLists[column.Value.Type].Name).Append("</formula1></dataValidation>");
+        }
+        return builder.Append("</dataValidations></worksheet>").ToString();
+    }
+
+    /// <summary>创建独立隐藏选项表，并使用共享字符串保持枚举名称与导出文本一致。</summary>
+    private (ZipArchiveEntry Entry, StringBuilder Content)? CreateEnumOptionsSheet()
+    {
+        if (_enumLists.Count == 0)
+            return null;
+
+        var name = "_TExcelEnums";
+        for (var suffix = 1; _sheets.Any(sheet => sheet.Name.Equals(name, StringComparison.OrdinalIgnoreCase)); suffix++)
+            name = $"_TExcelEnums{suffix}";
+        _enumOptionsSheetName = name;
+        var fileName = AddSheet(name, hidden: true);
+        var lists = _enumLists.Values.ToArray();
+        var builder = new StringBuilder(OpenXmlConstants.XmlDeclaration);
+        builder.Append(OpenXmlConstants.WorksheetStart);
+        var rowCount = lists.Max(list => list.Values.Count);
+        for (var row = 0; row < rowCount; row++)
+        {
+            AppendRowStart(builder, row);
+            for (var col = 0; col < lists.Length; col++)
+            {
+                if (row < lists[col].Values.Count)
+                    AppendSharedStringCell(builder, row, col, _sharedStrings.GetOrAdd(lists[col].Values[row]));
+            }
+            AppendRowEnd(builder);
+        }
+        builder.Append(OpenXmlConstants.WorksheetEnd);
+        return (_zipArchive!.CreateEntry("xl/worksheets/" + fileName, CompressionLevel.Fastest), builder);
+    }
+
+    /// <summary>同步完成时先生成选项表，写入缓冲按实际内容缩小，避免小表分配完整业务缓冲。</summary>
+    private void WriteEnumOptionsSheet()
+    {
+        if (CreateEnumOptionsSheet() is not { } sheet)
+            return;
+        using var stream = sheet.Entry.Open();
+        using var writer = new StreamWriter(stream, Encoding.UTF8, Math.Min(BufferSize, sheet.Content.Length), true);
+        writer.Write(sheet.Content);
+    }
+
+    /// <summary>异步保存选项表时按内容大小设置缓冲，同时支持不能同步写入的调用方流。</summary>
+    private async ValueTask WriteEnumOptionsSheetAsync()
+    {
+        if (CreateEnumOptionsSheet() is not { } sheet)
+            return;
+        var stream = sheet.Entry.Open();
+        await using var streamScope = stream.ConfigureAwait(false);
+        var writer = new StreamWriter(stream, Encoding.UTF8, Math.Min(BufferSize, sheet.Content.Length), true);
+        await using var writerScope = writer.ConfigureAwait(false);
+        await writer.WriteAsync(sheet.Content).ConfigureAwait(false);
+    }
+
+    /// <summary>用工作簿命名区域连接业务列和隐藏选项，避免内联列表的长度及分隔符限制。</summary>
+    private void AppendEnumDefinedNames(StringBuilder builder)
+    {
+        if (_enumOptionsSheetName == null)
+            return;
+        builder.Append("<definedNames>");
+        var col = 0;
+        foreach (var list in _enumLists.Values)
+        {
+            var column = CellReferenceHelper.GetColumnName(col++);
+            builder.Append("<definedName name=\"").Append(list.Name).Append("\">'")
+                .Append(_enumOptionsSheetName).Append("'!$").Append(column).Append("$1:$")
+                .Append(column).Append('$').Append(list.Values.Count).Append("</definedName>");
+        }
+        builder.Append("</definedNames>");
     }
 
     /// <summary>
@@ -691,6 +850,7 @@ public sealed class ExcelWriter : IExcelWriter
     private void WriteSheetInternal<T>(IEnumerable<T> data, List<(string Name, PropertyInfo Property, int Order, string? Format)> columns, string sheetFileName, bool printHeader, CancellationToken cancellationToken)
     {
         CloseOpenSheet();
+        _openSheetFirstDataRow = printHeader ? 2 : 1;
 
         var entry = _zipArchive!.CreateEntry("xl/worksheets/" + sheetFileName, CompressionLevel.Fastest);
         _openSheetStream = entry.Open();
@@ -756,6 +916,7 @@ public sealed class ExcelWriter : IExcelWriter
     private async ValueTask WriteSheetInternalAsync<T>(IEnumerable<T> data, List<(string Name, PropertyInfo Property, int Order, string? Format)> columns, string sheetFileName, bool printHeader, CancellationToken cancellationToken)
     {
         CloseOpenSheet();
+        _openSheetFirstDataRow = printHeader ? 2 : 1;
 
         var entry = _zipArchive!.CreateEntry("xl/worksheets/" + sheetFileName, CompressionLevel.Fastest);
         _openSheetStream = entry.Open();
@@ -821,6 +982,7 @@ public sealed class ExcelWriter : IExcelWriter
     private async ValueTask WriteSheetInternalAsync<T>(IAsyncEnumerable<T> data, List<(string Name, PropertyInfo Property, int Order, string? Format)> columns, string sheetFileName, bool printHeader, CancellationToken cancellationToken)
     {
         CloseOpenSheet();
+        _openSheetFirstDataRow = printHeader ? 2 : 1;
 
         var entry = _zipArchive!.CreateEntry("xl/worksheets/" + sheetFileName, CompressionLevel.Fastest);
         _openSheetStream = entry.Open();
@@ -882,6 +1044,7 @@ public sealed class ExcelWriter : IExcelWriter
     private void WriteDictionarySheetInternal(IEnumerable<IDictionary<string, object?>> data, string sheetFileName, bool printHeader, CancellationToken cancellationToken)
     {
         CloseOpenSheet();
+        _openSheetFirstDataRow = printHeader ? 2 : 1;
 
         var entry = _zipArchive!.CreateEntry("xl/worksheets/" + sheetFileName, CompressionLevel.Fastest);
         _openSheetStream = entry.Open();
@@ -950,6 +1113,7 @@ public sealed class ExcelWriter : IExcelWriter
     private async ValueTask WriteDictionarySheetInternalAsync(IEnumerable<IDictionary<string, object?>> data, string sheetFileName, bool printHeader, CancellationToken cancellationToken)
     {
         CloseOpenSheet();
+        _openSheetFirstDataRow = printHeader ? 2 : 1;
 
         var entry = _zipArchive!.CreateEntry("xl/worksheets/" + sheetFileName, CompressionLevel.Fastest);
         _openSheetStream = entry.Open();
@@ -1018,6 +1182,7 @@ public sealed class ExcelWriter : IExcelWriter
     private async ValueTask WriteDictionarySheetInternalAsync(IAsyncEnumerable<IDictionary<string, object?>> data, string sheetFileName, bool printHeader, CancellationToken cancellationToken)
     {
         CloseOpenSheet();
+        _openSheetFirstDataRow = printHeader ? 2 : 1;
 
         var entry = _zipArchive!.CreateEntry("xl/worksheets/" + sheetFileName, CompressionLevel.Fastest);
         _openSheetStream = entry.Open();
@@ -1084,6 +1249,7 @@ public sealed class ExcelWriter : IExcelWriter
     private void WriteColumnsSheetInternal(IDictionary<string, IEnumerable<object?>> columns, string sheetFileName, bool printHeader, CancellationToken cancellationToken)
     {
         CloseOpenSheet();
+        _openSheetFirstDataRow = printHeader ? 2 : 1;
 
         var entry = _zipArchive!.CreateEntry("xl/worksheets/" + sheetFileName, CompressionLevel.Fastest);
         _openSheetStream = entry.Open();
@@ -1176,6 +1342,7 @@ public sealed class ExcelWriter : IExcelWriter
     private async ValueTask WriteColumnsSheetInternalAsync(IDictionary<string, IEnumerable<object?>> columns, string sheetFileName, bool printHeader, CancellationToken cancellationToken)
     {
         CloseOpenSheet();
+        _openSheetFirstDataRow = printHeader ? 2 : 1;
 
         var entry = _zipArchive!.CreateEntry("xl/worksheets/" + sheetFileName, CompressionLevel.Fastest);
         _openSheetStream = entry.Open();
@@ -1266,6 +1433,7 @@ public sealed class ExcelWriter : IExcelWriter
     /// </remarks>
     private void WriteFinalFiles()
     {
+        WriteEnumOptionsSheet();
         WriteContentTypes();
         WriteRels();
         WriteWorkbook();
@@ -1279,6 +1447,7 @@ public sealed class ExcelWriter : IExcelWriter
     /// </summary>
     private async ValueTask WriteFinalFilesAsync()
     {
+        await WriteEnumOptionsSheetAsync().ConfigureAwait(false);
         await WriteContentTypesAsync().ConfigureAwait(false);
         await WriteRelsAsync().ConfigureAwait(false);
         await WriteWorkbookAsync().ConfigureAwait(false);
@@ -1406,10 +1575,13 @@ public sealed class ExcelWriter : IExcelWriter
             stringBuilder.Append(i + 1);
             stringBuilder.Append(Internal.OpenXmlConstants.SheetElementSuffix);
             stringBuilder.Append(i + 1);
+            if (sheet.IsHidden)
+                stringBuilder.Append("\" state=\"veryHidden");
             stringBuilder.Append(Internal.OpenXmlConstants.SheetElementEnd);
         }
 
         stringBuilder.Append(Internal.OpenXmlConstants.SheetsEnd);
+        AppendEnumDefinedNames(stringBuilder);
         stringBuilder.Append(Internal.OpenXmlConstants.WorkbookEnd);
         writer.Write(stringBuilder);
     }
@@ -1437,10 +1609,13 @@ public sealed class ExcelWriter : IExcelWriter
             stringBuilder.Append(i + 1);
             stringBuilder.Append(Internal.OpenXmlConstants.SheetElementSuffix);
             stringBuilder.Append(i + 1);
+            if (sheet.IsHidden)
+                stringBuilder.Append("\" state=\"veryHidden");
             stringBuilder.Append(Internal.OpenXmlConstants.SheetElementEnd);
         }
 
         stringBuilder.Append(Internal.OpenXmlConstants.SheetsEnd);
+        AppendEnumDefinedNames(stringBuilder);
         stringBuilder.Append(Internal.OpenXmlConstants.WorkbookEnd);
         await writer.WriteAsync(stringBuilder).ConfigureAwait(false);
     }
@@ -1617,7 +1792,7 @@ public sealed class ExcelWriter : IExcelWriter
     }
 
     /// <summary>
-    /// 追加单元格值
+    /// 优先输出常规标量；枚举列复用校验，并缓存标志组合文本以减少重复转换。
     /// </summary>
     /// <param name="sb">字符串构建器</param>
     /// <param name="rowIndex">行索引</param>
@@ -1776,6 +1951,10 @@ public sealed class ExcelWriter : IExcelWriter
             Internal.CellReferenceHelper.AppendCellReference(sb, rowIndex, columnIndex);
             sb.Append(Internal.OpenXmlConstants.CellSharedStringMiddle).Append(stringIndex).Append(Internal.OpenXmlConstants.CellValueEnd);
         }
+        else if (type.IsEnum)
+        {
+            AppendEnumCell(sb, rowIndex, columnIndex, type, (Enum)value);
+        }
         else if (!Excel.SupportExcel(type))
         {
             var json = value.ToSystemTextJsonString() ?? string.Empty;
@@ -1791,6 +1970,29 @@ public sealed class ExcelWriter : IExcelWriter
             Internal.CellReferenceHelper.AppendCellReference(sb, rowIndex, columnIndex);
             sb.Append(Internal.OpenXmlConstants.CellSharedStringMiddle).Append(stringIndex).Append(Internal.OpenXmlConstants.CellValueEnd);
         }
+    }
+
+    /// <summary>枚举处理独立于常规标量编码，复用列校验和已转换的组合文本，避免扩大公共单元格热路径。</summary>
+    private void AppendEnumCell(StringBuilder builder, int rowIndex, int columnIndex, Type type, Enum value)
+    {
+        if (!_openSheetEnumColumns.ContainsKey(columnIndex))
+            SetEnumColumn(columnIndex, type, firstDataRow: _openSheetFirstDataRow);
+        string enumText;
+        if (_flagEnumValues.Count > 0 && _flagEnumValues.TryGetValue(type, out var values))
+        {
+            if (!_flagEnumTexts.TryGetValue(value, out enumText!))
+            {
+                enumText = value.ToString();
+                _flagEnumTexts.Add(value, enumText);
+                if (values.Add(enumText))
+                    _enumLists[type].Values.Add(enumText);
+            }
+        }
+        else
+        {
+            enumText = value.ToString();
+        }
+        AppendSharedStringCell(builder, rowIndex, columnIndex, _sharedStrings.GetOrAdd(enumText));
     }
 
     private static readonly SearchValues<char> s_xmlAttributeChars = SearchValues.Create("<>&\"'");

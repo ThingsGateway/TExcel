@@ -210,7 +210,11 @@ public sealed class ExcelReader : IExcelReader
             {
                 var name = reader.GetAttribute("name") ?? $"Sheet{sheetId + 1}";
                 var relationshipId = reader.GetAttribute("id", Internal.OpenXmlConstants.NamespaceRelationships);
-                _sheets.Add(new SheetInfo(name, sheetId) { RelationshipId = relationshipId });
+                _sheets.Add(new SheetInfo(name, sheetId)
+                {
+                    RelationshipId = relationshipId,
+                    IsHidden = reader.GetAttribute("state") is "hidden" or "veryHidden"
+                });
                 sheetId++;
             }
         }

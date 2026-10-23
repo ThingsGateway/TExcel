@@ -35,6 +35,9 @@ public sealed class SheetInfo
     /// </summary>
     public int Index { get; set; }
 
+    /// <summary>标识隐藏或深度隐藏的辅助工作表，业务导入可据此排除选项数据。</summary>
+    public bool IsHidden { get; internal set; }
+
     /// <summary>
     /// 获取或设置 Sheet 的关系ID
     /// </summary>
