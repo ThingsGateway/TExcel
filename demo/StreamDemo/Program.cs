@@ -51,7 +51,7 @@ static async Task DemoEntityExportImportAsync(string filePath)
     var memAfterExport = GC.GetTotalMemory(false);
     sw.Stop();
     var fileSize = new FileInfo(filePath).Length;
-    Console.WriteLine($"Export completed: {sw.ElapsedMilliseconds}ms, 文件大小: {fileSize / 1024.0 / 1024.0:F2}MB");
+    Console.WriteLine($"Export completed: {sw.ElapsedMilliseconds}ms, file size: {fileSize / 1024.0 / 1024.0:F2}MB");
     Console.WriteLine($"Export memory delta: {(memAfterExport - memBefore) / 1024.0:F2}KB");
 
     sw.Restart();
@@ -73,7 +73,7 @@ static async Task DemoEntityExportImportAsync(string filePath)
 
     var memAfterImport = GC.GetTotalMemory(false);
     sw.Stop();
-    Console.WriteLine($"Import completed: {sw.ElapsedMilliseconds}ms, 共 {count:N0} 行");
+    Console.WriteLine($"Import completed: {sw.ElapsedMilliseconds}ms, {count:N0} rows total");
     Console.WriteLine($"Import memory delta: {(memAfterImport - memBeforeImport) / 1024.0:F2}KB");
 }
 
@@ -94,7 +94,7 @@ static async Task DemoDictionaryExportImportAsync(string filePath)
     var memAfterExport = GC.GetTotalMemory(false);
     sw.Stop();
     var fileSize = new FileInfo(filePath).Length;
-    Console.WriteLine($"Export completed: {sw.ElapsedMilliseconds}ms, 文件大小: {fileSize / 1024.0 / 1024.0:F2}MB");
+    Console.WriteLine($"Export completed: {sw.ElapsedMilliseconds}ms, file size: {fileSize / 1024.0 / 1024.0:F2}MB");
     Console.WriteLine($"Export memory delta: {(memAfterExport - memBefore) / 1024.0:F2}KB");
 
     sw.Restart();
@@ -116,7 +116,7 @@ static async Task DemoDictionaryExportImportAsync(string filePath)
 
     var memAfterImport = GC.GetTotalMemory(false);
     sw.Stop();
-    Console.WriteLine($"Import completed: {sw.ElapsedMilliseconds}ms, 共 {count:N0} 行");
+    Console.WriteLine($"Import completed: {sw.ElapsedMilliseconds}ms, {count:N0} rows total");
     Console.WriteLine($"Import memory delta: {(memAfterImport - memBeforeImport) / 1024.0:F2}KB");
 }
 
@@ -128,7 +128,7 @@ static async Task DemoMultiSheetExportAsync(string filePath)
     var sw = Stopwatch.StartNew();
     var memBefore = GC.GetTotalMemory(true);
 
-    Console.WriteLine($"Exporting... (per Sheet {RowCount / 2:N0} 行)");
+    Console.WriteLine($"Exporting... ({RowCount / 2:N0} rows per sheet)");
 
     using (var writer = new ExcelWriter(filePath))
     {
@@ -140,7 +140,7 @@ static async Task DemoMultiSheetExportAsync(string filePath)
     var memAfter = GC.GetTotalMemory(false);
     sw.Stop();
     var fileSize = new FileInfo(filePath).Length;
-    Console.WriteLine($"Export completed: {sw.ElapsedMilliseconds}ms, 文件大小: {fileSize / 1024.0 / 1024.0:F2}MB");
+    Console.WriteLine($"Export completed: {sw.ElapsedMilliseconds}ms, file size: {fileSize / 1024.0 / 1024.0:F2}MB");
     Console.WriteLine($"Memory delta: {(memAfter - memBefore) / 1024.0:F2}KB");
 }
 
