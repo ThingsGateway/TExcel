@@ -10,7 +10,7 @@
 
 	<ItemGroup>
 		<PackageReference Include="BenchmarkDotNet" Version="0.15.8" />
-		<PackageReference Include="MiniExcel" Version="1.46.0" />
+		<PackageReference Include="MiniExcel" Version="1.47.0" />
 		<PackageReference Include="Microsoft.Diagnostics.Tracing.TraceEvent" Version="4.0.0" />
 	</ItemGroup>
 
