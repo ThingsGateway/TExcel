@@ -67,6 +67,12 @@ public interface IExcelReader : IDisposable, IAsyncDisposable
     /// <returns>二维数组，第一维为行，第二维为列</returns>
     IEnumerable<object?[]> ReadSheetAsArray(string? sheetName = null, bool hasHeader = true, CancellationToken cancellationToken = default);
 
+    /// <summary>逐行读取单元格文本及真实工作表行号，不为每行建立列名字典。</summary>
+    /// <param name="sheetName">工作表名称，未指定时选择第一个工作表。</param>
+    /// <param name="hasHeader">是否跳过第一个非空行作为表头。</param>
+    /// <param name="cancellationToken">取消令牌。</param>
+    IEnumerable<ExcelRow> ReadSheetRows(string? sheetName = null, bool hasHeader = true, CancellationToken cancellationToken = default);
+
     /// <summary>
     /// 异步读取指定 Sheet 的数据为二维数组
     /// </summary>

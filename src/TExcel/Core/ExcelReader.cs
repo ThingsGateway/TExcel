@@ -23,7 +23,8 @@ public sealed class ExcelReader : IExcelReader
     private ZipArchive? _zipArchive;
     private Dictionary<string, ZipArchiveEntry>? _entries;
     private List<SheetInfo>? _sheets;
-    private Dictionary<int, string>? _sharedStrings;
+    /// <summary>按 Excel 连续索引顺序保存共享字符串，避免为每个条目分配字典键和哈希槽。</summary>
+    private List<string>? _sharedStrings;
     private bool _disposed;
     private readonly Action<string, Exception>? _onConvertError;
 
@@ -137,6 +138,18 @@ public sealed class ExcelReader : IExcelReader
         var entry = GetSheetEntry(sheet);
 
         return ReadSheetAsArrayInternal(entry, hasHeader, cancellationToken);
+    }
+
+    /// <summary>读取独立的行快照及工作表行号，调用者可单次解析表头并按列访问。</summary>
+    public IEnumerable<ExcelRow> ReadSheetRows(string? sheetName = null, bool hasHeader = true, CancellationToken cancellationToken = default)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, typeof(ExcelReader));
+        EnsureSheetsLoaded(cancellationToken);
+
+        var sheet = GetSheetInfo(sheetName);
+        var entry = GetSheetEntry(sheet);
+
+        return ReadSheetRowsInternal(entry, hasHeader, cancellationToken);
     }
 
     /// <inheritdoc/>
@@ -291,10 +304,7 @@ public sealed class ExcelReader : IExcelReader
         throw new InvalidDataException($"Data file for Sheet '{sheet.Name}' not found: {target}");
     }
 
-    /// <summary>
-    /// 确保共享字符串表已从 xl/sharedStrings.xml 中加载，如果尚未加载则执行加载。
-    /// 共享字符串表将索引映射到字符串值，用于 Excel 中重复字符串的去重存储
-    /// </summary>
+    /// <summary>按共享字符串连续编号加载文本，并按工作簿声明预留有限容量。</summary>
     private void EnsureSharedStringsLoaded()
     {
         if (_sharedStrings != null)
@@ -307,15 +317,17 @@ public sealed class ExcelReader : IExcelReader
 
         using var stream = sharedStringsEntry.Open();
         using var reader = XmlReader.Create(stream, new XmlReaderSettings { IgnoreWhitespace = false });
+        if (reader.MoveToContent() == XmlNodeType.Element &&
+            int.TryParse(reader.GetAttribute("uniqueCount"), NumberStyles.None, CultureInfo.InvariantCulture, out var uniqueCount) && uniqueCount > 0)
+            _sharedStrings.EnsureCapacity(Math.Min(uniqueCount, 1_000_000));
 
-        var index = 0;
         while (reader.Read())
         {
             if (reader.NodeType == XmlNodeType.Element && reader.LocalName == "si")
             {
                 if (reader.IsEmptyElement)
                 {
-                    _sharedStrings[index++] = string.Empty;
+                    _sharedStrings.Add(string.Empty);
                     continue;
                 }
 
@@ -338,7 +350,7 @@ public sealed class ExcelReader : IExcelReader
                     }
                 }
 
-                _sharedStrings[index++] = DecodeOpenXmlEscape(stringBuilder?.ToString() ?? text ?? string.Empty);
+                _sharedStrings.Add(DecodeOpenXmlEscape(stringBuilder?.ToString() ?? text ?? string.Empty));
             }
         }
     }
@@ -897,6 +909,12 @@ public sealed class ExcelReader : IExcelReader
     /// <returns>对象数组的延迟枚举序列</returns>
     private IEnumerable<object?[]> ReadSheetAsArrayInternal(ZipArchiveEntry entry, bool hasHeader, CancellationToken cancellationToken)
     {
+        foreach (var row in ReadSheetRowsInternal(entry, hasHeader, cancellationToken)) yield return row.Values;
+    }
+
+    /// <summary>数组读取共用流式单元格解析，输出真实行号且不跨行复用返回的数组。</summary>
+    private IEnumerable<ExcelRow> ReadSheetRowsInternal(ZipArchiveEntry entry, bool hasHeader, CancellationToken cancellationToken)
+    {
         using var stream = entry.Open();
         using var reader = XmlReader.Create(stream, new XmlReaderSettings { IgnoreWhitespace = true, IgnoreComments = true });
 
@@ -964,7 +982,7 @@ public sealed class ExcelReader : IExcelReader
                 for (var i = 0; i <= maxColumnIndex && i < currentRowValues.Length; i++)
                     result[i] = currentRowValues[i];
 
-                yield return result;
+                yield return new ExcelRow(currentRowIndex + 1, result);
             }
         }
     }
@@ -1174,8 +1192,8 @@ public sealed class ExcelReader : IExcelReader
         if (cellType == "s" && int.TryParse(value, out var sharedStringIndex))
         {
             EnsureSharedStringsLoaded();
-            if (_sharedStrings!.TryGetValue(sharedStringIndex, out var sharedString))
-                return sharedString;
+            if ((uint)sharedStringIndex < (uint)_sharedStrings!.Count)
+                return _sharedStrings[sharedStringIndex];
         }
 
         if (cellType == "b")
@@ -1234,8 +1252,8 @@ public sealed class ExcelReader : IExcelReader
         if (cellType == "s" && int.TryParse(value, out var sharedStringIndex))
         {
             EnsureSharedStringsLoaded();
-            if (_sharedStrings!.TryGetValue(sharedStringIndex, out var sharedString))
-                return sharedString;
+            if ((uint)sharedStringIndex < (uint)_sharedStrings!.Count)
+                return _sharedStrings[sharedStringIndex];
         }
 
         if (cellType == "b")

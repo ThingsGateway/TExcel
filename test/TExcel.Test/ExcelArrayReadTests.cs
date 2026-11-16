@@ -22,6 +22,45 @@ public class ExcelArrayReadTests : IDisposable
 
     #region ReadSheetAsArray - 基本功能
 
+    /// <summary>行快照保留稀疏工作表位置，继续枚举不会覆盖已经返回的单元格，取消后停止读取。</summary>
+    [Fact]
+    public void ReadSheetRows_ShouldPreserveSparseRowNumbersAndSnapshotOwnership()
+    {
+        using var workbook = new MemoryStream();
+        Excel.SaveAs(workbook, new[] { new Dictionary<string, object?> { ["Value"] = "First" }, new Dictionary<string, object?> { ["Value"] = "Second" } });
+        workbook.Position = 0;
+        using (var zip = new System.IO.Compression.ZipArchive(workbook, System.IO.Compression.ZipArchiveMode.Update, true))
+        {
+            var entry = zip.GetEntry("xl/worksheets/sheet1.xml")!;
+            System.Xml.Linq.XDocument document;
+            using (var input = entry.Open()) document = System.Xml.Linq.XDocument.Load(input);
+            var ns = document.Root!.Name.Namespace;
+            var rows = document.Descendants(ns + "row").ToArray();
+            rows[1].SetAttributeValue("r", 7);
+            rows[2].SetAttributeValue("r", 10);
+            rows[1].Elements(ns + "c").Single().SetAttributeValue("r", "A7");
+            rows[2].Elements(ns + "c").Single().SetAttributeValue("r", "A10");
+            rows[1].AddBeforeSelf(new System.Xml.Linq.XElement(ns + "row", new System.Xml.Linq.XAttribute("r", 4)));
+            using var output = entry.Open();
+            output.SetLength(0);
+            document.Save(output);
+        }
+        workbook.Position = 0;
+        using IExcelReader reader = new ExcelReader(workbook, leaveOpen: true);
+        var snapshots = reader.ReadSheetRows(hasHeader: false).ToArray();
+        Assert.Equal(new[] { 1, 7, 10 }, snapshots.Select(row => row.Number));
+        Assert.Equal("First", snapshots[1].Values[0]);
+        Assert.Equal("Second", snapshots[2].Values[0]);
+        var arrays = reader.ReadSheetAsArray().ToArray();
+        Assert.Equal(snapshots[1].Values, arrays[0]);
+        Assert.Equal(snapshots[2].Values, arrays[1]);
+        using var cancellation = new CancellationTokenSource();
+        using var enumerator = reader.ReadSheetRows(cancellationToken: cancellation.Token).GetEnumerator();
+        Assert.True(enumerator.MoveNext());
+        cancellation.Cancel();
+        Assert.Throws<OperationCanceledException>(() => enumerator.MoveNext());
+    }
+
     [Fact]
     public void ReadSheetAsArray_WithHeader_ShouldSkipHeaderRow()
     {
