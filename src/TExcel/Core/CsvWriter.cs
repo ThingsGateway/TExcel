@@ -68,7 +68,7 @@ public sealed class CsvWriter : IExcelWriter
         }
 
         StartSheet();
-        var columns = GetColumns<T>();
+        var columns = Internal.ExcelColumnMetadata.GetColumns<T>();
         _openSheetColumns = columns;
 
         if (printHeader)
@@ -100,7 +100,7 @@ public sealed class CsvWriter : IExcelWriter
         }
 
         StartSheet();
-        var columns = GetColumns<T>();
+        var columns = Internal.ExcelColumnMetadata.GetColumns<T>();
         _openSheetColumns = columns;
 
         if (printHeader)
@@ -126,7 +126,7 @@ public sealed class CsvWriter : IExcelWriter
         ArgumentNullException.ThrowIfNull(data);
 
         StartSheet();
-        var columns = GetColumns<T>();
+        var columns = Internal.ExcelColumnMetadata.GetColumns<T>();
         _openSheetColumns = columns;
 
         if (printHeader)
@@ -567,34 +567,6 @@ public sealed class CsvWriter : IExcelWriter
         }
 
         return $"'{value}";
-    }
-
-    private static List<(string Name, PropertyInfo Property, int Order, string? Format)> GetColumns<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T>()
-    {
-        var type = typeof(T);
-        var properties = type.GetProperties(BindingFlags.Public | BindingFlags.Instance);
-        var columns = new List<(string Name, PropertyInfo Property, int Order, string? Format)>(properties.Length);
-
-        foreach (var prop in properties)
-        {
-            if (prop.GetIndexParameters().Length > 0)
-                continue;
-
-            var attr = prop.GetCustomAttribute<ExcelColumnAttribute>();
-            if (attr?.Ignore == true)
-                continue;
-
-            var name = attr?.Name ?? prop.Name;
-            var order = attr is not null && attr.Order >= 0 ? attr.Order : int.MaxValue;
-            columns.Add((name, prop, order, attr?.Format));
-        }
-
-        columns.Sort(static (left, right) =>
-        {
-            var order = left.Order.CompareTo(right.Order);
-            return order != 0 ? order : left.Property.MetadataToken.CompareTo(right.Property.MetadataToken);
-        });
-        return columns;
     }
 
     private readonly struct EnumeratorScope(IEnumerator<object?>[] items) : IDisposable

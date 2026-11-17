@@ -161,7 +161,7 @@ public sealed class ExcelWriter : IExcelWriter
             return;
         }
 
-        var columns = GetColumns<T>();
+        var columns = Internal.ExcelColumnMetadata.GetColumns<T>();
         var sheetFileName = AddSheet(sheetName);
 
         WriteSheetInternal(data, columns, sheetFileName, printHeader, cancellationToken);
@@ -193,7 +193,7 @@ public sealed class ExcelWriter : IExcelWriter
             return;
         }
 
-        var columns = GetColumns<T>();
+        var columns = Internal.ExcelColumnMetadata.GetColumns<T>();
         var sheetFileName = AddSheet(sheetName);
 
         await WriteSheetInternalAsync(data, columns, sheetFileName, printHeader, cancellationToken).ConfigureAwait(false);
@@ -218,7 +218,7 @@ public sealed class ExcelWriter : IExcelWriter
 
         ArgumentNullException.ThrowIfNull(data);
 
-        var columns = GetColumns<T>();
+        var columns = Internal.ExcelColumnMetadata.GetColumns<T>();
         var sheetFileName = AddSheet(sheetName);
 
         await WriteSheetInternalAsync(data, columns, sheetFileName, printHeader, cancellationToken).ConfigureAwait(false);
@@ -803,39 +803,6 @@ public sealed class ExcelWriter : IExcelWriter
                 .Append(column).Append('$').Append(list.Values.Count).Append("</definedName>");
         }
         builder.Append("</definedNames>");
-    }
-
-    /// <summary>
-    /// 获取类型的列信息
-    /// </summary>
-    /// <typeparam name="T">要分析的类型</typeparam>
-    /// <returns>列信息列表，包含列名、属性信息和排序顺序</returns>
-    /// <remarks>
-    /// 通过反射获取公共实例属性，支持 ExcelColumnAttribute 特性自定义列名、顺序和忽略设置。
-    /// </remarks>
-    private static List<(string Name, PropertyInfo Property, int Order, string? Format)> GetColumns<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T>()
-    {
-        var type = typeof(T);
-        var properties = type.GetProperties(BindingFlags.Public | BindingFlags.Instance);
-        var columns = new List<(string Name, PropertyInfo Property, int Order, string? Format)>(properties.Length);
-
-        foreach (var prop in properties)
-        {
-            if (prop.GetIndexParameters().Length > 0)
-                continue;
-
-            var attr = prop.GetCustomAttribute<ExcelColumnAttribute>();
-            if (attr?.Ignore == true)
-                continue;
-
-            var name = attr?.Name ?? prop.Name;
-            var order = attr is not null && attr.Order >= 0 ? attr.Order : int.MaxValue;
-            var format = attr?.Format;
-            columns.Add((name, prop, order, format));
-        }
-
-        columns.Sort((left, right) => left.Order.CompareTo(right.Order));
-        return columns;
     }
 
     /// <summary>
@@ -1456,15 +1423,9 @@ public sealed class ExcelWriter : IExcelWriter
         await WriteSharedStringsAsync().ConfigureAwait(false);
     }
 
-    /// <summary>
-    /// 写入 [Content_Types].xml 文件
-    /// </summary>
-    private void WriteContentTypes()
+    /// <summary>按已登记工作表及字符串表生成同一份部件类型事实，同步和异步只负责写出。</summary>
+    private StringBuilder BuildContentTypes()
     {
-        var entry = _zipArchive!.CreateEntry(Internal.OpenXmlConstants.ContentTypesXml, CompressionLevel.Fastest);
-        using var stream = entry.Open();
-        using var writer = new StreamWriter(stream, Encoding.UTF8, BufferSize, true);
-
         var stringBuilder = new StringBuilder(1024);
         stringBuilder.Append(Internal.OpenXmlConstants.XmlDeclaration);
         stringBuilder.Append(Internal.OpenXmlConstants.TypesStart);
@@ -1484,6 +1445,19 @@ public sealed class ExcelWriter : IExcelWriter
         }
 
         stringBuilder.Append(Internal.OpenXmlConstants.TypesEnd);
+        return stringBuilder;
+    }
+
+    /// <summary>
+    /// 写入 [Content_Types].xml 文件
+    /// </summary>
+    private void WriteContentTypes()
+    {
+        var entry = _zipArchive!.CreateEntry(Internal.OpenXmlConstants.ContentTypesXml, CompressionLevel.Fastest);
+        using var stream = entry.Open();
+        using var writer = new StreamWriter(stream, Encoding.UTF8, BufferSize, true);
+
+        var stringBuilder = BuildContentTypes();
         writer.Write(stringBuilder);
     }
 
@@ -1496,25 +1470,7 @@ public sealed class ExcelWriter : IExcelWriter
         using var stream = entry.Open();
         using var writer = new StreamWriter(stream, Encoding.UTF8, BufferSize, true);
 
-        var stringBuilder = new StringBuilder(1024);
-        stringBuilder.Append(Internal.OpenXmlConstants.XmlDeclaration);
-        stringBuilder.Append(Internal.OpenXmlConstants.TypesStart);
-        stringBuilder.Append(Internal.OpenXmlConstants.DefaultContentTypes);
-        stringBuilder.Append(Internal.OpenXmlConstants.OverrideWorkbook);
-
-        if (_sharedStrings.Count > 0)
-            stringBuilder.Append(Internal.OpenXmlConstants.OverrideSharedStrings);
-
-        stringBuilder.Append(Internal.OpenXmlConstants.OverrideStyles);
-
-        foreach (var sheetFile in _sheetFiles)
-        {
-            stringBuilder.Append(Internal.OpenXmlConstants.OverrideWorksheetPrefix);
-            stringBuilder.Append(sheetFile);
-            stringBuilder.Append(Internal.OpenXmlConstants.OverrideWorksheetSuffix);
-        }
-
-        stringBuilder.Append(Internal.OpenXmlConstants.TypesEnd);
+        var stringBuilder = BuildContentTypes();
         await writer.WriteAsync(stringBuilder).ConfigureAwait(false);
     }
 
@@ -1552,15 +1508,9 @@ public sealed class ExcelWriter : IExcelWriter
         await writer.WriteAsync(stringBuilder).ConfigureAwait(false);
     }
 
-    /// <summary>
-    /// 写入 xl/workbook.xml 文件
-    /// </summary>
-    private void WriteWorkbook()
+    /// <summary>集中工作表名称、可见性、关系标识和枚举定义名称的 XML 生成规则。</summary>
+    private StringBuilder BuildWorkbook()
     {
-        var entry = _zipArchive!.CreateEntry(Internal.OpenXmlConstants.WorkbookXml, CompressionLevel.Fastest);
-        using var stream = entry.Open();
-        using var writer = new StreamWriter(stream, Encoding.UTF8, BufferSize, true);
-
         var stringBuilder = new StringBuilder(512);
         stringBuilder.Append(Internal.OpenXmlConstants.XmlDeclaration);
         stringBuilder.Append(Internal.OpenXmlConstants.WorkbookStart);
@@ -1583,6 +1533,19 @@ public sealed class ExcelWriter : IExcelWriter
         stringBuilder.Append(Internal.OpenXmlConstants.SheetsEnd);
         AppendEnumDefinedNames(stringBuilder);
         stringBuilder.Append(Internal.OpenXmlConstants.WorkbookEnd);
+        return stringBuilder;
+    }
+
+    /// <summary>
+    /// 写入 xl/workbook.xml 文件
+    /// </summary>
+    private void WriteWorkbook()
+    {
+        var entry = _zipArchive!.CreateEntry(Internal.OpenXmlConstants.WorkbookXml, CompressionLevel.Fastest);
+        using var stream = entry.Open();
+        using var writer = new StreamWriter(stream, Encoding.UTF8, BufferSize, true);
+
+        var stringBuilder = BuildWorkbook();
         writer.Write(stringBuilder);
     }
 
@@ -1595,40 +1558,13 @@ public sealed class ExcelWriter : IExcelWriter
         using var stream = entry.Open();
         using var writer = new StreamWriter(stream, Encoding.UTF8, BufferSize, true);
 
-        var stringBuilder = new StringBuilder(512);
-        stringBuilder.Append(Internal.OpenXmlConstants.XmlDeclaration);
-        stringBuilder.Append(Internal.OpenXmlConstants.WorkbookStart);
-        stringBuilder.Append(Internal.OpenXmlConstants.SheetsStart);
-
-        for (var i = 0; i < _sheets.Count; i++)
-        {
-            var sheet = _sheets[i];
-            stringBuilder.Append(Internal.OpenXmlConstants.SheetElementPrefix);
-            stringBuilder.Append(EscapeXmlAttribute(sheet.Name));
-            stringBuilder.Append(Internal.OpenXmlConstants.SheetElementMiddle);
-            stringBuilder.Append(i + 1);
-            stringBuilder.Append(Internal.OpenXmlConstants.SheetElementSuffix);
-            stringBuilder.Append(i + 1);
-            if (sheet.IsHidden)
-                stringBuilder.Append("\" state=\"veryHidden");
-            stringBuilder.Append(Internal.OpenXmlConstants.SheetElementEnd);
-        }
-
-        stringBuilder.Append(Internal.OpenXmlConstants.SheetsEnd);
-        AppendEnumDefinedNames(stringBuilder);
-        stringBuilder.Append(Internal.OpenXmlConstants.WorkbookEnd);
+        var stringBuilder = BuildWorkbook();
         await writer.WriteAsync(stringBuilder).ConfigureAwait(false);
     }
 
-    /// <summary>
-    /// 写入 xl/_rels/workbook.xml.rels 文件
-    /// </summary>
-    private void WriteWorkbookRels()
+    /// <summary>工作表、共享字符串和样式的关系编号只在此处分配。</summary>
+    private StringBuilder BuildWorkbookRelationships()
     {
-        var entry = _zipArchive!.CreateEntry(Internal.OpenXmlConstants.WorkbookXmlRels, CompressionLevel.Fastest);
-        using var stream = entry.Open();
-        using var writer = new StreamWriter(stream, Encoding.UTF8, BufferSize, true);
-
         var stringBuilder = new StringBuilder(512);
         stringBuilder.Append(Internal.OpenXmlConstants.XmlDeclaration);
         stringBuilder.Append(Internal.OpenXmlConstants.RelationshipsStart);
@@ -1658,6 +1594,19 @@ public sealed class ExcelWriter : IExcelWriter
         stringBuilder.Append(Internal.OpenXmlConstants.StylesRelationshipMiddle);
 
         stringBuilder.Append(Internal.OpenXmlConstants.RelationshipsEnd);
+        return stringBuilder;
+    }
+
+    /// <summary>
+    /// 写入 xl/_rels/workbook.xml.rels 文件
+    /// </summary>
+    private void WriteWorkbookRels()
+    {
+        var entry = _zipArchive!.CreateEntry(Internal.OpenXmlConstants.WorkbookXmlRels, CompressionLevel.Fastest);
+        using var stream = entry.Open();
+        using var writer = new StreamWriter(stream, Encoding.UTF8, BufferSize, true);
+
+        var stringBuilder = BuildWorkbookRelationships();
         writer.Write(stringBuilder);
     }
 
@@ -1670,35 +1619,7 @@ public sealed class ExcelWriter : IExcelWriter
         using var stream = entry.Open();
         using var writer = new StreamWriter(stream, Encoding.UTF8, BufferSize, true);
 
-        var stringBuilder = new StringBuilder(512);
-        stringBuilder.Append(Internal.OpenXmlConstants.XmlDeclaration);
-        stringBuilder.Append(Internal.OpenXmlConstants.RelationshipsStart);
-
-        var relationshipId = 1;
-
-        for (var i = 0; i < _sheetFiles.Count; i++)
-        {
-            stringBuilder.Append(Internal.OpenXmlConstants.WorksheetRelationshipPrefix);
-            stringBuilder.Append(relationshipId);
-            stringBuilder.Append(Internal.OpenXmlConstants.WorksheetRelationshipMiddle);
-            stringBuilder.Append(_sheetFiles[i]);
-            stringBuilder.Append(Internal.OpenXmlConstants.RelationshipEnd);
-            relationshipId++;
-        }
-
-        if (_sharedStrings.Count > 0)
-        {
-            stringBuilder.Append(Internal.OpenXmlConstants.WorksheetRelationshipPrefix);
-            stringBuilder.Append(relationshipId);
-            stringBuilder.Append(Internal.OpenXmlConstants.SharedStringsRelationshipMiddle);
-            relationshipId++;
-        }
-
-        stringBuilder.Append(Internal.OpenXmlConstants.WorksheetRelationshipPrefix);
-        stringBuilder.Append(relationshipId);
-        stringBuilder.Append(Internal.OpenXmlConstants.StylesRelationshipMiddle);
-
-        stringBuilder.Append(Internal.OpenXmlConstants.RelationshipsEnd);
+        var stringBuilder = BuildWorkbookRelationships();
         await writer.WriteAsync(stringBuilder).ConfigureAwait(false);
     }
 

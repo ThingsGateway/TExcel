@@ -61,20 +61,12 @@ internal sealed class SharedStringsTable
     /// <param name="writer">目标 StreamWriter</param>
     public void WriteTo(StreamWriter writer)
     {
-        var stringBuilder = new StringBuilder(Math.Min(65536, _strings.Count * 64 + 256));
-        stringBuilder.Append(OpenXmlConstants.XmlDeclaration);
-        stringBuilder.Append(OpenXmlConstants.SstStartPrefix);
-        stringBuilder.Append(_referenceCount);
-        stringBuilder.Append("\" uniqueCount=\"");
-        stringBuilder.Append(_strings.Count);
-        stringBuilder.Append("\">");
+        var stringBuilder = CreateHeaderBuilder();
 
         var batchCount = 0;
         foreach (var stringValue in _strings)
         {
-            stringBuilder.Append("<si><t>");
-            AppendEscapedString(stringBuilder, stringValue);
-            stringBuilder.Append("</t></si>");
+            AppendEntry(stringBuilder, stringValue);
 
             if (++batchCount >= BatchSize)
             {
@@ -95,20 +87,12 @@ internal sealed class SharedStringsTable
     /// <param name="writer">目标 StreamWriter</param>
     public async ValueTask WriteToAsync(StreamWriter writer)
     {
-        var stringBuilder = new StringBuilder(Math.Min(65536, _strings.Count * 64 + 256));
-        stringBuilder.Append(OpenXmlConstants.XmlDeclaration);
-        stringBuilder.Append(OpenXmlConstants.SstStartPrefix);
-        stringBuilder.Append(_referenceCount);
-        stringBuilder.Append("\" uniqueCount=\"");
-        stringBuilder.Append(_strings.Count);
-        stringBuilder.Append("\">");
+        var stringBuilder = CreateHeaderBuilder();
 
         var batchCount = 0;
         foreach (var stringValue in _strings)
         {
-            stringBuilder.Append("<si><t>");
-            AppendEscapedString(stringBuilder, stringValue);
-            stringBuilder.Append("</t></si>");
+            AppendEntry(stringBuilder, stringValue);
 
             if (++batchCount >= BatchSize)
             {
@@ -120,6 +104,27 @@ internal sealed class SharedStringsTable
 
         stringBuilder.Append("</sst>");
         await writer.WriteAsync(stringBuilder).ConfigureAwait(false);
+    }
+
+    /// <summary>按引用次数和唯一项数生成表头，两种 I/O 路径使用同一计数事实。</summary>
+    private StringBuilder CreateHeaderBuilder()
+    {
+        var builder = new StringBuilder((int)Math.Min(65536L, _strings.Count * 64L + 256));
+        builder.Append(OpenXmlConstants.XmlDeclaration);
+        builder.Append(OpenXmlConstants.SstStartPrefix);
+        builder.Append(_referenceCount);
+        builder.Append("\" uniqueCount=\"");
+        builder.Append(_strings.Count);
+        builder.Append("\">");
+        return builder;
+    }
+
+    /// <summary>单项包装与转义保持一致，不为每个共享字符串创建中间 XML 字符串。</summary>
+    private static void AppendEntry(StringBuilder builder, string value)
+    {
+        builder.Append("<si><t>");
+        AppendEscapedString(builder, value);
+        builder.Append("</t></si>");
     }
 
     /// <summary>

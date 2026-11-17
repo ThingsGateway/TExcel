@@ -355,718 +355,229 @@ public sealed class ExcelReader : IExcelReader
         }
     }
 
-    /// <summary>
-    /// 同步读取指定 ZipArchiveEntry 中的 Sheet 数据并转换为实体列表。
-    /// 使用流式 XML 读取，逐行解析并映射到实体属性
-    /// </summary>
-    /// <typeparam name="T">实体类型，必须具有公共无参构造函数</typeparam>
-    /// <param name="entry">Sheet XML 文件的 ZipArchiveEntry</param>
-    /// <param name="hasHeader">是否包含列头行</param>
-    /// <param name="cancellationToken">取消令牌</param>
-    /// <returns>实体对象的延迟枚举序列</returns>
-    [UnconditionalSuppressMessage("Trimming", "IL2072", Justification = "<Pending>")]
+    /// <summary>类型化同步读取仅投影借用行，不额外物化中间行数组。</summary>
     private IEnumerable<T> ReadSheetInternal<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T>(ZipArchiveEntry entry, bool hasHeader, CancellationToken cancellationToken) where T : class, new()
     {
-        using var stream = entry.Open();
-        using var reader = XmlReader.Create(stream, new XmlReaderSettings { IgnoreWhitespace = true, IgnoreComments = true });
-
-        var type = typeof(T);
-        var properties = BuildPropertyMap<T>();
-
-        var orderedProperties = type.GetProperties(BindingFlags.Public | BindingFlags.Instance)
-            .Where(p => p.CanWrite && p.GetIndexParameters().Length == 0)
-            .Where(p => p.GetCustomAttributes(typeof(ExcelColumnAttribute), false).FirstOrDefault() is not ExcelColumnAttribute attr || !attr.Ignore)
-            .Select(prop => (Property: prop, Format: (prop.GetCustomAttributes(typeof(ExcelColumnAttribute), false).FirstOrDefault() as ExcelColumnAttribute)?.Format))
-            .ToArray();
-
-        var columnMapping = new Dictionary<int, (PropertyInfo Property, string? Format)>();
-        var currentRowIndex = -1;
-        var currentColumnIndex = -1;
-        string?[] currentRowValues = [];
-        string[]? headers = null;
-        string[]? fallbackHeaders = null;
-        var headerConsumed = !hasHeader;
-
-        var maxColumnIndex = -1;
-
-        while (reader.Read())
+        var bindings = hasHeader ? null : BuildPositionalBindings<T>();
+        foreach (var row in ReadRowBuffers(entry, cancellationToken))
         {
-            cancellationToken.ThrowIfCancellationRequested();
-
-            if (reader.NodeType == XmlNodeType.Element && reader.LocalName == "row")
-            {
-                var rowNum = TryReadRowNumber(reader);
-                currentRowIndex = rowNum.HasValue ? rowNum.Value - 1 : currentRowIndex + 1;
-
-                currentColumnIndex = -1;
-                maxColumnIndex = -1;
-                if (currentRowValues.Length > 0)
-                    Array.Clear(currentRowValues, 0, currentRowValues.Length);
-            }
-            else if (reader.NodeType == XmlNodeType.Element && reader.LocalName == "c")
-            {
-                if (TryReadCellAttributes(reader, out _, out var cellType, out var col))
-                {
-                    currentColumnIndex = col;
-                    if (col >= currentRowValues.Length)
-                    {
-                        var newLength = currentRowValues.Length;
-                        while (newLength <= col)
-                            newLength = newLength == 0 ? 16 : newLength << 1;
-                        var newArray = new string?[newLength];
-                        Array.Copy(currentRowValues, newArray, currentRowValues.Length);
-                        currentRowValues = newArray;
-                    }
-                }
-                else
-                {
-                    currentColumnIndex++;
-                    cellType = null;
-                }
-
-                var stringValue = ReadCellValue(reader, cellType);
-
-                if (currentColumnIndex < currentRowValues.Length)
-                    currentRowValues[currentColumnIndex] = stringValue;
-
-                if (currentColumnIndex > maxColumnIndex)
-                    maxColumnIndex = currentColumnIndex;
-            }
-            else if (reader.NodeType == XmlNodeType.EndElement && reader.LocalName == "row")
-            {
-                if (maxColumnIndex < 0)
-                    continue;
-
-                if (!headerConsumed)
-                {
-                    headers = new string[maxColumnIndex + 1];
-                    for (var i = 0; i <= maxColumnIndex; i++)
-                    {
-                        headers[i] = currentRowValues[i] ?? $"Column{i + 1}";
-                        if (properties.TryGetValue(headers[i], out var propEntry))
-                            columnMapping[i] = propEntry;
-                    }
-                    headerConsumed = true;
-                    continue;
-                }
-
-                var entity = new T();
-
-                if (hasHeader)
-                {
-                    if (headers != null)
-                    {
-                        for (var i = 0; i <= maxColumnIndex && i < headers.Length && i < currentRowValues.Length; i++)
-                        {
-                            if (!columnMapping.TryGetValue(i, out var propEntry) && !properties.TryGetValue(headers[i], out propEntry))
-                                continue;
-
-                            if (propEntry.Property == null)
-                                continue;
-
-                            var value = currentRowValues[i];
-                            if (value == null)
-                                continue;
-
-                            if (!TryConvertValue(value, propEntry.Property.PropertyType, propEntry.Format, out var convertedValue))
-                                _onConvertError?.Invoke(value, new FormatException($"Cannot convert '{value}' to {propEntry.Property.PropertyType.Name}"));
-                            propEntry.Property.SetValueFast(entity, convertedValue);
-                        }
-                    }
-                    else
-                    {
-                        if (fallbackHeaders == null || fallbackHeaders.Length <= maxColumnIndex)
-                        {
-                            fallbackHeaders = new string[maxColumnIndex + 1];
-                            for (var i = 0; i <= maxColumnIndex; i++)
-                                fallbackHeaders[i] = $"Column{i + 1}";
-                        }
-
-                        for (var i = 0; i <= maxColumnIndex && i < currentRowValues.Length; i++)
-                        {
-                            if (!columnMapping.TryGetValue(i, out var propEntry) && !properties.TryGetValue(fallbackHeaders[i], out propEntry))
-                                continue;
-
-                            if (propEntry.Property == null)
-                                continue;
-
-                            var value = currentRowValues[i];
-                            if (value == null)
-                                continue;
-
-                            if (!TryConvertValue(value, propEntry.Property.PropertyType, propEntry.Format, out var convertedValue))
-                                _onConvertError?.Invoke(value, new FormatException($"Cannot convert '{value}' to {propEntry.Property.PropertyType.Name}"));
-                            propEntry.Property.SetValueFast(entity, convertedValue);
-                        }
-                    }
-                }
-                else
-                {
-                    for (var i = 0; i <= maxColumnIndex && i < currentRowValues.Length && i < orderedProperties.Length; i++)
-                    {
-                        var propEntry = orderedProperties[i];
-                        var value = currentRowValues[i];
-                        if (value == null)
-                            continue;
-
-                        if (!TryConvertValue(value, propEntry.Property.PropertyType, propEntry.Format, out var convertedValue))
-                            _onConvertError?.Invoke(value, new FormatException($"Cannot convert '{value}' to {propEntry.Property.PropertyType.Name}"));
-                        propEntry.Property.SetValueFast(entity, convertedValue);
-                    }
-                }
-
-                yield return entity;
-            }
+            if (bindings == null) { bindings = BuildHeaderBindings<T>(row); continue; }
+            yield return ProjectEntity<T>(row, bindings);
         }
     }
 
-    /// <summary>
-    /// 异步读取指定 ZipArchiveEntry 中的 Sheet 数据并转换为实体列表。
-    /// 使用异步 XML 读取器，逐行解析并映射到实体属性
-    /// </summary>
-    /// <typeparam name="T">实体类型，必须具有公共无参构造函数</typeparam>
-    /// <param name="entry">Sheet XML 文件的 ZipArchiveEntry</param>
-    /// <param name="hasHeader">是否包含列头行</param>
-    /// <param name="cancellationToken">取消令牌</param>
-    /// <returns>实体对象的异步延迟枚举序列</returns>
-    [UnconditionalSuppressMessage("Trimming", "IL2072", Justification = "<Pending>")]
+    /// <summary>异步类型化读取通过异步 XML 内核推进，绑定和转换与同步入口共用。</summary>
     private async IAsyncEnumerable<T> ReadSheetInternalAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T>(ZipArchiveEntry entry, bool hasHeader, [EnumeratorCancellation] CancellationToken cancellationToken) where T : class, new()
     {
-        using var stream = entry.Open();
-        using var reader = XmlReader.Create(stream, new XmlReaderSettings { IgnoreWhitespace = true, IgnoreComments = true, Async = true });
-
-        var type = typeof(T);
-        var properties = BuildPropertyMap<T>();
-        var orderedProperties = type.GetProperties(BindingFlags.Public | BindingFlags.Instance)
-            .Where(p => p.CanWrite && p.GetIndexParameters().Length == 0)
-            .Where(p => p.GetCustomAttributes(typeof(ExcelColumnAttribute), false).FirstOrDefault() is not ExcelColumnAttribute attr || !attr.Ignore)
-            .Select(prop => (Property: prop, Format: (prop.GetCustomAttributes(typeof(ExcelColumnAttribute), false).FirstOrDefault() as ExcelColumnAttribute)?.Format))
-            .ToArray();
-
-        var columnMapping = new Dictionary<int, (PropertyInfo Property, string? Format)>();
-        var currentRowIndex = -1;
-        var currentColumnIndex = -1;
-        string?[] currentRowValues = [];
-        string[]? headers = null;
-        string[]? fallbackHeaders = null;
-        var headerConsumed = !hasHeader;
-        var maxColumnIndex = -1;
-
-        while (await reader.ReadAsync().ConfigureAwait(false))
+        var bindings = hasHeader ? null : BuildPositionalBindings<T>();
+        await foreach (var row in ReadRowBuffersAsync(entry, cancellationToken).ConfigureAwait(false))
         {
-            cancellationToken.ThrowIfCancellationRequested();
-
-            if (reader.NodeType == XmlNodeType.Element && reader.LocalName == "row")
-            {
-                var rowNum = TryReadRowNumber(reader);
-                currentRowIndex = rowNum.HasValue ? rowNum.Value - 1 : currentRowIndex + 1;
-
-                currentColumnIndex = -1;
-                maxColumnIndex = -1;
-                if (currentRowValues.Length > 0)
-                    Array.Clear(currentRowValues, 0, currentRowValues.Length);
-            }
-            else if (reader.NodeType == XmlNodeType.Element && reader.LocalName == "c")
-            {
-                if (TryReadCellAttributes(reader, out _, out var cellType, out var col))
-                {
-                    currentColumnIndex = col;
-                    if (col >= currentRowValues.Length)
-                    {
-                        var newLength = currentRowValues.Length;
-                        while (newLength <= col)
-                            newLength = newLength == 0 ? 16 : newLength << 1;
-                        var newArray = new string?[newLength];
-                        Array.Copy(currentRowValues, newArray, currentRowValues.Length);
-                        currentRowValues = newArray;
-                    }
-                }
-                else
-                {
-                    currentColumnIndex++;
-                    cellType = null;
-                }
-
-                var stringValue = await ReadCellValueAsync(reader, cellType).ConfigureAwait(false);
-
-                if (currentColumnIndex < currentRowValues.Length)
-                    currentRowValues[currentColumnIndex] = stringValue;
-
-                if (currentColumnIndex > maxColumnIndex)
-                    maxColumnIndex = currentColumnIndex;
-            }
-            else if (reader.NodeType == XmlNodeType.EndElement && reader.LocalName == "row")
-            {
-                if (maxColumnIndex < 0)
-                    continue;
-
-                if (!headerConsumed)
-                {
-                    headers = new string[maxColumnIndex + 1];
-                    for (var i = 0; i <= maxColumnIndex; i++)
-                    {
-                        headers[i] = currentRowValues[i] ?? $"Column{i + 1}";
-                        if (properties.TryGetValue(headers[i], out var propEntry))
-                            columnMapping[i] = propEntry;
-                    }
-                    headerConsumed = true;
-                    continue;
-                }
-
-                var entity = new T();
-
-                if (hasHeader)
-                {
-                    if (headers != null)
-                    {
-                        for (var i = 0; i <= maxColumnIndex && i < headers.Length && i < currentRowValues.Length; i++)
-                        {
-                            if (!columnMapping.TryGetValue(i, out var propEntry) && !properties.TryGetValue(headers[i], out propEntry))
-                                continue;
-
-                            if (propEntry.Property == null)
-                                continue;
-
-                            var value = currentRowValues[i];
-                            if (value == null)
-                                continue;
-
-                            if (!TryConvertValue(value, propEntry.Property.PropertyType, propEntry.Format, out var convertedValue))
-                                _onConvertError?.Invoke(value, new FormatException($"Cannot convert '{value}' to {propEntry.Property.PropertyType.Name}"));
-                            propEntry.Property.SetValueFast(entity, convertedValue);
-                        }
-                    }
-                    else
-                    {
-                        if (fallbackHeaders == null || fallbackHeaders.Length <= maxColumnIndex)
-                        {
-                            fallbackHeaders = new string[maxColumnIndex + 1];
-                            for (var i = 0; i <= maxColumnIndex; i++)
-                                fallbackHeaders[i] = $"Column{i + 1}";
-                        }
-
-                        for (var i = 0; i <= maxColumnIndex && i < currentRowValues.Length; i++)
-                        {
-                            if (!columnMapping.TryGetValue(i, out var propEntry) && !properties.TryGetValue(fallbackHeaders[i], out propEntry))
-                                continue;
-
-                            if (propEntry.Property == null)
-                                continue;
-
-                            var value = currentRowValues[i];
-                            if (value == null)
-                                continue;
-
-                            if (!TryConvertValue(value, propEntry.Property.PropertyType, propEntry.Format, out var convertedValue))
-                                _onConvertError?.Invoke(value, new FormatException($"Cannot convert '{value}' to {propEntry.Property.PropertyType.Name}"));
-                            propEntry.Property.SetValueFast(entity, convertedValue);
-                        }
-                    }
-                }
-                else
-                {
-                    for (var i = 0; i <= maxColumnIndex && i < currentRowValues.Length && i < orderedProperties.Length; i++)
-                    {
-                        var propEntry = orderedProperties[i];
-                        var value = currentRowValues[i];
-                        if (value == null)
-                            continue;
-
-                        if (!TryConvertValue(value, propEntry.Property.PropertyType, propEntry.Format, out var convertedValue))
-                            _onConvertError?.Invoke(value, new FormatException($"Cannot convert '{value}' to {propEntry.Property.PropertyType.Name}"));
-                        propEntry.Property.SetValueFast(entity, convertedValue);
-                    }
-                }
-
-                yield return entity;
-            }
+            if (bindings == null) { bindings = BuildHeaderBindings<T>(row); continue; }
+            yield return ProjectEntity<T>(row, bindings);
         }
     }
 
-    /// <summary>
-    /// 同步读取指定 ZipArchiveEntry 中的 Sheet 数据并转换为字典列表。
-    /// 每行数据映射为一个字典，键为列名（有列头时）或自动生成的列索引名
-    /// </summary>
-    /// <param name="entry">Sheet XML 文件的 ZipArchiveEntry</param>
-    /// <param name="hasHeader">是否包含列头行</param>
-    /// <param name="cancellationToken">取消令牌</param>
-    /// <returns>字典对象的延迟枚举序列</returns>
+    /// <summary>字典投影只保存当前行的自有字典，表头之外的列使用位置名称。</summary>
     private IEnumerable<IDictionary<string, string?>> ReadSheetAsDictionaryInternal(ZipArchiveEntry entry, bool hasHeader, CancellationToken cancellationToken)
     {
-        using var stream = entry.Open();
-        using var reader = XmlReader.Create(stream, new XmlReaderSettings { IgnoreWhitespace = true, IgnoreComments = true });
-
-        var currentRowIndex = -1;
-        var currentColumnIndex = -1;
-        string?[] currentRowValues = [];
         string[]? headers = null;
-        string[]? fallbackHeaders = null;
-        var headerConsumed = !hasHeader;
-        var maxColumnIndex = -1;
-
-        while (reader.Read())
+        foreach (var row in ReadRowBuffers(entry, cancellationToken))
         {
-            cancellationToken.ThrowIfCancellationRequested();
-
-            if (reader.NodeType == XmlNodeType.Element && reader.LocalName == "row")
-            {
-                var rowNum = TryReadRowNumber(reader);
-                currentRowIndex = rowNum.HasValue ? rowNum.Value - 1 : currentRowIndex + 1;
-
-                currentColumnIndex = -1;
-                maxColumnIndex = -1;
-                if (currentRowValues.Length > 0)
-                    Array.Clear(currentRowValues, 0, currentRowValues.Length);
-            }
-            else if (reader.NodeType == XmlNodeType.Element && reader.LocalName == "c")
-            {
-                if (TryReadCellAttributes(reader, out _, out var cellType, out var col))
-                {
-                    currentColumnIndex = col;
-                    if (col >= currentRowValues.Length)
-                    {
-                        var newLength = currentRowValues.Length;
-                        while (newLength <= col)
-                            newLength = newLength == 0 ? 16 : newLength << 1;
-                        var newArray = new string?[newLength];
-                        Array.Copy(currentRowValues, newArray, currentRowValues.Length);
-                        currentRowValues = newArray;
-                    }
-                }
-                else
-                {
-                    currentColumnIndex++;
-                    cellType = null;
-                }
-
-                var stringValue = ReadCellValue(reader, cellType);
-
-                if (currentColumnIndex < currentRowValues.Length)
-                    currentRowValues[currentColumnIndex] = stringValue;
-
-                if (currentColumnIndex > maxColumnIndex)
-                    maxColumnIndex = currentColumnIndex;
-            }
-            else if (reader.NodeType == XmlNodeType.EndElement && reader.LocalName == "row")
-            {
-                if (maxColumnIndex < 0)
-                    continue;
-
-                if (!headerConsumed)
-                {
-                    headers = new string[maxColumnIndex + 1];
-                    for (var i = 0; i <= maxColumnIndex; i++)
-                        headers[i] = currentRowValues[i] ?? $"Column{i + 1}";
-                    headerConsumed = true;
-                    continue;
-                }
-
-                var columnCount = maxColumnIndex + 1;
-
-                if (headers == null)
-                {
-                    if (fallbackHeaders == null || fallbackHeaders.Length < columnCount)
-                    {
-                        fallbackHeaders = new string[columnCount];
-                        for (var i = 0; i < columnCount; i++)
-                            fallbackHeaders[i] = $"Column{i + 1}";
-                    }
-                }
-
-                var targetHeaders = headers ?? fallbackHeaders!;
-                var result = new Dictionary<string, string?>(columnCount);
-
-                for (var i = 0; i < columnCount; i++)
-                    result[targetHeaders[i]] = i < currentRowValues.Length ? currentRowValues[i] : null;
-
-                yield return result;
-            }
+            if (hasHeader && headers == null) { headers = BuildHeaders(row); continue; }
+            yield return ProjectDictionary(row, ref headers);
         }
     }
 
-    /// <summary>
-    /// 异步读取指定 ZipArchiveEntry 中的 Sheet 数据并转换为字典列表。
-    /// 每行数据映射为一个字典，键为列名（有列头时）或自动生成的列索引名
-    /// </summary>
-    /// <param name="entry">Sheet XML 文件的 ZipArchiveEntry</param>
-    /// <param name="hasHeader">是否包含列头行</param>
-    /// <param name="cancellationToken">取消令牌</param>
-    /// <returns>字典对象的异步延迟枚举序列</returns>
-    private async IAsyncEnumerable<IDictionary<string, string?>> ReadSheetAsDictionaryInternalAsync(
-        ZipArchiveEntry entry,
-        bool hasHeader,
-        [EnumeratorCancellation] CancellationToken cancellationToken)
+    /// <summary>异步字典入口只负责异步推进，列名及宽行处理复用同步投影。</summary>
+    private async IAsyncEnumerable<IDictionary<string, string?>> ReadSheetAsDictionaryInternalAsync(ZipArchiveEntry entry, bool hasHeader, [EnumeratorCancellation] CancellationToken cancellationToken)
     {
-        using var stream = entry.Open();
-        using var reader = XmlReader.Create(stream, new XmlReaderSettings
-        {
-            IgnoreWhitespace = true,
-            IgnoreComments = true,
-            Async = true
-        });
-
-        var currentRowIndex = -1;
-        var currentColumnIndex = -1;
-        string?[] currentRowValues = [];
         string[]? headers = null;
-        string[]? fallbackHeaders = null;
-        var headerConsumed = !hasHeader;
-        var maxColumnIndex = -1;
-
-        while (await reader.ReadAsync().ConfigureAwait(false))
+        await foreach (var row in ReadRowBuffersAsync(entry, cancellationToken).ConfigureAwait(false))
         {
-            cancellationToken.ThrowIfCancellationRequested();
-
-            if (reader.NodeType == XmlNodeType.Element && reader.LocalName == "row")
-            {
-                var rowNum = TryReadRowNumber(reader);
-                currentRowIndex = rowNum.HasValue ? rowNum.Value - 1 : currentRowIndex + 1;
-
-                currentColumnIndex = -1;
-                maxColumnIndex = -1;
-                if (currentRowValues.Length > 0)
-                    Array.Clear(currentRowValues, 0, currentRowValues.Length);
-            }
-            else if (reader.NodeType == XmlNodeType.Element && reader.LocalName == "c")
-            {
-                if (TryReadCellAttributes(reader, out _, out var cellType, out var col))
-                {
-                    currentColumnIndex = col;
-                    if (col >= currentRowValues.Length)
-                    {
-                        var newLength = currentRowValues.Length;
-                        while (newLength <= col)
-                            newLength = newLength == 0 ? 16 : newLength << 1;
-                        var newArray = new string?[newLength];
-                        Array.Copy(currentRowValues, newArray, currentRowValues.Length);
-                        currentRowValues = newArray;
-                    }
-                }
-                else
-                {
-                    currentColumnIndex++;
-                    if (currentColumnIndex >= currentRowValues.Length)
-                    {
-                        var newLength = currentRowValues.Length == 0 ? 16 : currentRowValues.Length << 1;
-                        var newArray = new string?[newLength];
-                        Array.Copy(currentRowValues, newArray, currentRowValues.Length);
-                        currentRowValues = newArray;
-                    }
-                    cellType = null;
-                }
-
-                var value = await ReadCellValueAsync(reader, cellType).ConfigureAwait(false);
-
-                currentRowValues[currentColumnIndex] = value;
-
-                if (currentColumnIndex > maxColumnIndex)
-                    maxColumnIndex = currentColumnIndex;
-            }
-            else if (reader.NodeType == XmlNodeType.EndElement && reader.LocalName == "row")
-            {
-                if (maxColumnIndex < 0)
-                    continue;
-
-                var columnCount = maxColumnIndex + 1;
-
-                if (!headerConsumed)
-                {
-                    headers = new string[columnCount];
-                    for (var i = 0; i < columnCount; i++)
-                        headers[i] = currentRowValues[i] ?? $"Column{i + 1}";
-                    headerConsumed = true;
-                    continue;
-                }
-
-                if (headers == null)
-                {
-                    if (fallbackHeaders == null || fallbackHeaders.Length < columnCount)
-                    {
-                        fallbackHeaders = new string[columnCount];
-                        for (var i = 0; i < columnCount; i++)
-                            fallbackHeaders[i] = $"Column{i + 1}";
-                    }
-                }
-
-                var targetHeaders = headers ?? fallbackHeaders!;
-                var dict = new Dictionary<string, string?>(columnCount);
-
-                for (var i = 0; i < columnCount; i++)
-                    dict[targetHeaders[i]] = i < currentRowValues.Length ? currentRowValues[i] : null;
-
-                yield return dict;
-            }
+            if (hasHeader && headers == null) { headers = BuildHeaders(row); continue; }
+            yield return ProjectDictionary(row, ref headers);
         }
     }
 
-    /// <summary>
-    /// 同步读取指定 ZipArchiveEntry 中的 Sheet 数据并转换为二维数组列表。
-    /// 每行数据映射为一个 object?[] 数组，跳过列头行（如果有）
-    /// </summary>
-    /// <param name="entry">Sheet XML 文件的 ZipArchiveEntry</param>
-    /// <param name="hasHeader">是否包含列头行</param>
-    /// <param name="cancellationToken">取消令牌</param>
-    /// <returns>对象数组的延迟枚举序列</returns>
+    /// <summary>数组入口沿用带真实行号的流式读取，只返回独立的值数组。</summary>
     private IEnumerable<object?[]> ReadSheetAsArrayInternal(ZipArchiveEntry entry, bool hasHeader, CancellationToken cancellationToken)
     {
-        foreach (var row in ReadSheetRowsInternal(entry, hasHeader, cancellationToken)) yield return row.Values;
+        foreach (var row in ReadSheetRowsInternal(entry, hasHeader, cancellationToken))
+            yield return row.Values;
     }
 
-    /// <summary>数组读取共用流式单元格解析，输出真实行号且不跨行复用返回的数组。</summary>
+    /// <summary>仅在公开行输出边界复制有效列，内部缓冲不会逃逸给调用者。</summary>
     private IEnumerable<ExcelRow> ReadSheetRowsInternal(ZipArchiveEntry entry, bool hasHeader, CancellationToken cancellationToken)
     {
-        using var stream = entry.Open();
-        using var reader = XmlReader.Create(stream, new XmlReaderSettings { IgnoreWhitespace = true, IgnoreComments = true });
-
-        var currentRowIndex = -1;
-        var currentColumnIndex = -1;
-        string?[] currentRowValues = [];
-        var headerConsumed = !hasHeader;
-        var maxColumnIndex = -1;
-
-        while (reader.Read())
+        foreach (var row in ReadRowBuffers(entry, cancellationToken))
         {
-            cancellationToken.ThrowIfCancellationRequested();
-
-            if (reader.NodeType == XmlNodeType.Element && reader.LocalName == "row")
-            {
-                var rowNum = TryReadRowNumber(reader);
-                currentRowIndex = rowNum.HasValue ? rowNum.Value - 1 : currentRowIndex + 1;
-
-                currentColumnIndex = -1;
-                maxColumnIndex = -1;
-                if (currentRowValues.Length > 0)
-                    Array.Clear(currentRowValues, 0, currentRowValues.Length);
-            }
-            else if (reader.NodeType == XmlNodeType.Element && reader.LocalName == "c")
-            {
-                if (TryReadCellAttributes(reader, out _, out var cellType, out var col))
-                {
-                    currentColumnIndex = col;
-                    if (col >= currentRowValues.Length)
-                    {
-                        var newLength = currentRowValues.Length;
-                        while (newLength <= col)
-                            newLength = newLength == 0 ? 16 : newLength << 1;
-                        var newArray = new string?[newLength];
-                        Array.Copy(currentRowValues, newArray, currentRowValues.Length);
-                        currentRowValues = newArray;
-                    }
-                }
-                else
-                {
-                    currentColumnIndex++;
-                    cellType = null;
-                }
-
-                var stringValue = ReadCellValue(reader, cellType);
-
-                if (currentColumnIndex < currentRowValues.Length)
-                    currentRowValues[currentColumnIndex] = stringValue;
-
-                if (currentColumnIndex > maxColumnIndex)
-                    maxColumnIndex = currentColumnIndex;
-            }
-            else if (reader.NodeType == XmlNodeType.EndElement && reader.LocalName == "row")
-            {
-                if (maxColumnIndex < 0)
-                    continue;
-
-                if (!headerConsumed)
-                {
-                    headerConsumed = true;
-                    continue;
-                }
-
-                var result = new object?[maxColumnIndex + 1];
-                for (var i = 0; i <= maxColumnIndex && i < currentRowValues.Length; i++)
-                    result[i] = currentRowValues[i];
-
-                yield return new ExcelRow(currentRowIndex + 1, result);
-            }
+            if (hasHeader) { hasHeader = false; continue; }
+            yield return new ExcelRow(row.Number, CopyRowValues(row));
         }
     }
 
-    /// <summary>
-    /// 异步读取指定 ZipArchiveEntry 中的 Sheet 数据并转换为二维数组列表。
-    /// 每行数据映射为一个 object?[] 数组，跳过列头行（如果有）
-    /// </summary>
-    /// <param name="entry">Sheet XML 文件的 ZipArchiveEntry</param>
-    /// <param name="hasHeader">是否包含列头行</param>
-    /// <param name="cancellationToken">取消令牌</param>
-    /// <returns>对象数组的异步延迟枚举序列</returns>
+    /// <summary>异步数组与同步数组采用相同的表头消费和有效列复制规则。</summary>
     private async IAsyncEnumerable<object?[]> ReadSheetAsArrayInternalAsync(ZipArchiveEntry entry, bool hasHeader, [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        await foreach (var row in ReadRowBuffersAsync(entry, cancellationToken).ConfigureAwait(false))
+        {
+            if (hasHeader) { hasHeader = false; continue; }
+            yield return CopyRowValues(row);
+        }
+    }
+
+    /// <summary>同步 XML 推进；借用行只在下一次推进之前有效，所有投影须在此期间完成。</summary>
+    private IEnumerable<SheetRowBuffer> ReadRowBuffers(ZipArchiveEntry entry, CancellationToken cancellationToken)
+    {
+        using var stream = entry.Open();
+        using var reader = XmlReader.Create(stream, new XmlReaderSettings { IgnoreWhitespace = true, IgnoreComments = true });
+        var row = new SheetRowBuffer();
+        while (reader.Read())
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (reader.NodeType == XmlNodeType.Element && reader.LocalName == "row") row.Begin(reader);
+            else if (reader.NodeType == XmlNodeType.Element && reader.LocalName == "c")
+            {
+                var cellType = row.PrepareCell(reader);
+                row.SetValue(ReadCellValue(reader, cellType));
+            }
+            else if (reader.NodeType == XmlNodeType.EndElement && reader.LocalName == "row" && row.Count > 0)
+                yield return row;
+        }
+    }
+
+    /// <summary>异步 XML 推进与同步内核共用全部行状态变更，不通过线程池模拟异步读取。</summary>
+    private async IAsyncEnumerable<SheetRowBuffer> ReadRowBuffersAsync(ZipArchiveEntry entry, [EnumeratorCancellation] CancellationToken cancellationToken)
     {
         using var stream = entry.Open();
         using var reader = XmlReader.Create(stream, new XmlReaderSettings { IgnoreWhitespace = true, IgnoreComments = true, Async = true });
-
-        var currentRowIndex = -1;
-        var currentColumnIndex = -1;
-        string?[] currentRowValues = [];
-        var headerConsumed = !hasHeader;
-        var maxColumnIndex = -1;
-
+        var row = new SheetRowBuffer();
         while (await reader.ReadAsync().ConfigureAwait(false))
         {
             cancellationToken.ThrowIfCancellationRequested();
-
-            if (reader.NodeType == XmlNodeType.Element && reader.LocalName == "row")
-            {
-                var rowNum = TryReadRowNumber(reader);
-                currentRowIndex = rowNum.HasValue ? rowNum.Value - 1 : currentRowIndex + 1;
-
-                currentColumnIndex = -1;
-                maxColumnIndex = -1;
-                if (currentRowValues.Length > 0)
-                    Array.Clear(currentRowValues, 0, currentRowValues.Length);
-            }
+            if (reader.NodeType == XmlNodeType.Element && reader.LocalName == "row") row.Begin(reader);
             else if (reader.NodeType == XmlNodeType.Element && reader.LocalName == "c")
             {
-                if (TryReadCellAttributes(reader, out _, out var cellType, out var col))
-                {
-                    currentColumnIndex = col;
-                    if (col >= currentRowValues.Length)
-                    {
-                        var newLength = currentRowValues.Length;
-                        while (newLength <= col)
-                            newLength = newLength == 0 ? 16 : newLength << 1;
-                        var newArray = new string?[newLength];
-                        Array.Copy(currentRowValues, newArray, currentRowValues.Length);
-                        currentRowValues = newArray;
-                    }
-                }
-                else
-                {
-                    currentColumnIndex++;
-                    cellType = null;
-                }
-
-                var stringValue = await ReadCellValueAsync(reader, cellType).ConfigureAwait(false);
-
-                if (currentColumnIndex < currentRowValues.Length)
-                    currentRowValues[currentColumnIndex] = stringValue;
-
-                if (currentColumnIndex > maxColumnIndex)
-                    maxColumnIndex = currentColumnIndex;
+                var cellType = row.PrepareCell(reader);
+                row.SetValue(await ReadCellValueAsync(reader, cellType).ConfigureAwait(false));
             }
-            else if (reader.NodeType == XmlNodeType.EndElement && reader.LocalName == "row")
-            {
-                if (maxColumnIndex < 0)
-                    continue;
-
-                if (!headerConsumed)
-                {
-                    headerConsumed = true;
-                    continue;
-                }
-
-                var result = new object?[maxColumnIndex + 1];
-                for (var i = 0; i <= maxColumnIndex && i < currentRowValues.Length; i++)
-                    result[i] = currentRowValues[i];
-
-                yield return result;
-            }
+            else if (reader.NodeType == XmlNodeType.EndElement && reader.LocalName == "row" && row.Count > 0)
+                yield return row;
         }
+    }
+
+    /// <summary>按表头一次绑定可写属性，未知列保留空绑定而不在逐行路径重新查找。</summary>
+    private static (PropertyInfo? Property, string? Format)[] BuildHeaderBindings<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T>(SheetRowBuffer row) where T : class
+    {
+        var properties = BuildPropertyMap<T>();
+        var bindings = new (PropertyInfo? Property, string? Format)[row.Count];
+        for (var index = 0; index < bindings.Length; index++)
+            if (properties.TryGetValue(row.Values[index] ?? $"Column{index + 1}", out var property)) bindings[index] = property;
+        return bindings;
+    }
+
+    /// <summary>无表头输入按声明属性位置绑定，保留其与写入排序规则不同的当前读取契约。</summary>
+    private static (PropertyInfo? Property, string? Format)[] BuildPositionalBindings<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T>() where T : class
+    {
+        var bindings = new List<(PropertyInfo? Property, string? Format)>();
+        foreach (var property in typeof(T).GetProperties(BindingFlags.Public | BindingFlags.Instance))
+        {
+            if (!property.CanWrite || property.GetIndexParameters().Length != 0) continue;
+            var attribute = property.GetCustomAttribute<ExcelColumnAttribute>(false);
+            if (attribute?.Ignore == true) continue;
+            bindings.Add((property, attribute?.Format));
+        }
+        return bindings.ToArray();
+    }
+
+    /// <summary>类型化转换保留失败通知及默认值，当前行之外不持有可复用缓冲。</summary>
+    [UnconditionalSuppressMessage("Trimming", "IL2072", Justification = "属性转换仅对值类型创建默认值，引用类型由既有 JSON 转换规则处理，不反射调用其无参构造函数。")]
+    private T ProjectEntity<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T>(SheetRowBuffer row, (PropertyInfo? Property, string? Format)[] bindings) where T : class, new()
+    {
+        var entity = new T();
+        for (var index = 0; index < row.Count && index < bindings.Length; index++)
+        {
+            var (property, format) = bindings[index];
+            var value = row.Values[index];
+            if (property == null || value == null) continue;
+            if (!TryConvertValue(value, property.PropertyType, format, out var converted))
+                _onConvertError?.Invoke(value, new FormatException($"Cannot convert '{value}' to {property.PropertyType.Name}"));
+            property.SetValueFast(entity, converted);
+        }
+        return entity;
+    }
+
+    /// <summary>表头物化一次，缺省标题按列位置生成。</summary>
+    private static string[] BuildHeaders(SheetRowBuffer row)
+    {
+        var headers = new string[row.Count];
+        for (var index = 0; index < headers.Length; index++) headers[index] = row.Values[index] ?? $"Column{index + 1}";
+        return headers;
+    }
+
+    /// <summary>扩展列名只发生在首次遇到宽行时，每行字典独立拥有其内容。</summary>
+    private static IDictionary<string, string?> ProjectDictionary(SheetRowBuffer row, ref string[]? headers)
+    {
+        var previousLength = headers?.Length ?? 0;
+        if (previousLength < row.Count)
+        {
+            Array.Resize(ref headers, row.Count);
+            for (var index = previousLength; index < row.Count; index++) headers[index] = $"Column{index + 1}";
+        }
+        var result = new Dictionary<string, string?>(row.Count);
+        for (var index = 0; index < row.Count; index++) result[headers![index]] = row.Values[index];
+        return result;
+    }
+
+    /// <summary>公开数组仅复制有效范围，读取后续行不会覆盖已返回的数据。</summary>
+    private static object?[] CopyRowValues(SheetRowBuffer row)
+    {
+        var values = new object?[row.Count];
+        Array.Copy(row.Values, values, row.Count);
+        return values;
+    }
+
+    /// <summary>单个工作表的可复用行状态，值数组只供当前投影借用。</summary>
+    private struct SheetRowBuffer
+    {
+        /// <summary>按需增长的单元格缓冲，不因每行开始而重新分配。</summary>
+        internal string?[] Values = [];
+        /// <summary>工作簿实际行号，缺省时从上一行递增。</summary>
+        internal int Number;
+        /// <summary>有效列范围包含稀疏单元格之间的空列。</summary>
+        internal int Count;
+        /// <summary>缺省单元格引用时依据上一单元格位置递增。</summary>
+        private int _column = -1;
+
+        /// <summary>为当前工作表建立空缓冲，首次单元格到达时再扩容。</summary>
+        public SheetRowBuffer() { }
+
+        /// <summary>新行重置有效范围及引用，避免窄行保留上一行的值。</summary>
+        internal void Begin(XmlReader reader)
+        {
+            Number = TryReadRowNumber(reader) ?? Number + 1;
+            _column = -1;
+            Count = 0;
+            Array.Clear(Values);
+        }
+
+        /// <summary>列引用仅决定位置，缺省引用仍保留单元格类型并统一检查容量。</summary>
+        internal string? PrepareCell(XmlReader reader)
+        {
+            var hasReference = TryReadCellAttributes(reader, out _, out var cellType, out var column);
+            _column = hasReference ? column : _column + 1;
+            if (_column >= Values.Length)
+            {
+                var length = Values.Length == 0 ? 16 : Values.Length;
+                while (length <= _column) length <<= 1;
+                Array.Resize(ref Values, length);
+            }
+            Count = Math.Max(Count, _column + 1);
+            return cellType;
+        }
+
+        /// <summary>保存已解码的不可变文本，供本行所有投影复用。</summary>
+        internal void SetValue(string? value) => Values[_column] = value;
     }
 
     /// <summary>
@@ -1318,93 +829,15 @@ public sealed class ExcelReader : IExcelReader
     {
         if (string.IsNullOrEmpty(value))
             return targetType.IsValueType ? Activator.CreateInstance(targetType) : null;
-
         var underlyingType = Nullable.GetUnderlyingType(targetType) ?? targetType;
-
-        if (underlyingType == typeof(string))
-            return value;
-
-        if (underlyingType == typeof(int))
-            return int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var intValue) ? intValue : 0;
-
-        if (underlyingType == typeof(long))
-            return long.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var longValue) ? longValue : 0L;
-
-        if (underlyingType == typeof(short))
-            return short.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var shortValue) ? shortValue : (short)0;
-
-        if (underlyingType == typeof(byte))
-            return byte.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var byteValue) ? byteValue : (byte)0;
-
-        if (underlyingType == typeof(char))
-            return value.Length > 0 ? value[0] : '\0';
-
-        if (underlyingType == typeof(byte[]))
-        {
-            try
-            {
-                return Convert.FromBase64String(value);
-            }
-            catch (FormatException)
-            {
-                return null;
-            }
-        }
-
-        if (underlyingType == typeof(double))
-            return double.TryParse(value, NumberStyles.Float | NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var doubleValue) ? doubleValue : 0.0;
-
-        if (underlyingType == typeof(float))
-            return float.TryParse(value, NumberStyles.Float | NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var floatValue) ? floatValue : 0f;
-
-        if (underlyingType == typeof(decimal))
-            return decimal.TryParse(value, NumberStyles.Float | NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var decimalValue) ? decimalValue : 0m;
-
-        if (underlyingType == typeof(bool))
-            return bool.TryParse(value, out var boolValue) ? boolValue : value == "1" || value.Equals("true", StringComparison.OrdinalIgnoreCase);
-
-        if (underlyingType == typeof(DateTime))
-        {
-            if (double.TryParse(value, NumberStyles.Float | NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var oleAutomationDate) && oleAutomationDate > 0 && oleAutomationDate < 2958466)
-                return DateTime.FromOADate(oleAutomationDate);
-            if (DateTime.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.None, out var dateTime))
-                return dateTime;
-            return DateTime.MinValue;
-        }
-
-        if (underlyingType == typeof(DateTimeOffset))
-        {
-            if (DateTimeOffset.TryParseExact(value, "O", CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var dateTimeOffset))
-                return dateTimeOffset;
-            if (double.TryParse(value, NumberStyles.Float | NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var oleAutomationDate) && oleAutomationDate > 0 && oleAutomationDate < 2958466)
-                return new DateTimeOffset(DateTime.FromOADate(oleAutomationDate));
-            if (DateTimeOffset.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.None, out dateTimeOffset))
-                return dateTimeOffset;
-            return DateTimeOffset.MinValue;
-        }
-
-        if (underlyingType == typeof(Guid))
-            return Guid.TryParse(value, out var guidValue) ? guidValue : Guid.Empty;
-
-        if (underlyingType == typeof(TimeSpan))
-            return TimeSpan.TryParse(value, CultureInfo.InvariantCulture, out var timeSpan) ? timeSpan : TimeSpan.Zero;
-
-        if (underlyingType.IsEnum)
-        {
-            if (Enum.TryParse(underlyingType, value, true, out var enumValue))
-                return enumValue;
-            if (int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var enumInt))
-                return Enum.ToObject(underlyingType, enumInt);
-            return Activator.CreateInstance(underlyingType);
-        }
-
-        // 自定义复杂类型 → JSON 反序列化
         if (!Excel.SupportExcel(underlyingType))
-        {
             return value.FromSystemTextJsonString(underlyingType);
-        }
-
-        return Convert.ChangeType(value, underlyingType, CultureInfo.InvariantCulture);
+        if (underlyingType.IsPrimitive && underlyingType != typeof(bool) && underlyingType != typeof(char)
+            && underlyingType != typeof(byte) && underlyingType != typeof(short) && underlyingType != typeof(int)
+            && underlyingType != typeof(long) && underlyingType != typeof(float) && underlyingType != typeof(double))
+            return Convert.ChangeType(value, underlyingType, CultureInfo.InvariantCulture);
+        TryConvertValue(value, targetType, null, out var result);
+        return result;
     }
 
     /// <summary>
