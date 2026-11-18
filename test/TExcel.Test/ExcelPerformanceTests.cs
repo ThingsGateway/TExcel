@@ -31,12 +31,12 @@ public class ExcelPerformanceTests : IDisposable
             Age = 20 + (i % 50)
         });
 
-        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var sw = TUtility.ValueStopwatch.StartNew();
         Excel.SaveAs(filePath, data);
-        sw.Stop();
+        var swElapsed = sw.GetElapsedTime();
 
         Assert.True(File.Exists(filePath));
-        Assert.True(sw.ElapsedMilliseconds < 5000, $"写入10000行耗时 {sw.ElapsedMilliseconds}ms，应该小于5000ms");
+        Assert.True((long)swElapsed.TotalMilliseconds < 5000, $"写入10000行耗时 {(long)swElapsed.TotalMilliseconds}ms，应该小于5000ms");
 
         var fileInfo = new FileInfo(filePath);
         Assert.True(fileInfo.Length > 0);
@@ -53,12 +53,12 @@ public class ExcelPerformanceTests : IDisposable
             Age = 20 + (i % 50)
         });
 
-        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var sw = TUtility.ValueStopwatch.StartNew();
         Excel.SaveAs(filePath, data);
-        sw.Stop();
+        var swElapsed = sw.GetElapsedTime();
 
         Assert.True(File.Exists(filePath));
-        Assert.True(sw.ElapsedMilliseconds < 30000, $"写入100000行耗时 {sw.ElapsedMilliseconds}ms，应该小于30000ms");
+        Assert.True((long)swElapsed.TotalMilliseconds < 30000, $"写入100000行耗时 {(long)swElapsed.TotalMilliseconds}ms，应该小于30000ms");
 
         var fileInfo = new FileInfo(filePath);
         Assert.True(fileInfo.Length > 0);
@@ -75,12 +75,12 @@ public class ExcelPerformanceTests : IDisposable
             Age = 20 + (i % 50)
         });
 
-        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var sw = TUtility.ValueStopwatch.StartNew();
         await Excel.SaveAsAsync(filePath, data);
-        sw.Stop();
+        var swElapsed = sw.GetElapsedTime();
 
         Assert.True(File.Exists(filePath));
-        Assert.True(sw.ElapsedMilliseconds < 5000, $"异步写入10000行耗时 {sw.ElapsedMilliseconds}ms，应该小于5000ms");
+        Assert.True((long)swElapsed.TotalMilliseconds < 5000, $"异步写入10000行耗时 {(long)swElapsed.TotalMilliseconds}ms，应该小于5000ms");
     }
 
     [Fact]
@@ -94,7 +94,7 @@ public class ExcelPerformanceTests : IDisposable
             Age = 20 + (i % 50)
         }).ToList();
 
-        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var sw = TUtility.ValueStopwatch.StartNew();
         using (var writer = Excel.CreateWriter(filePath))
         {
             writer.WriteSheet(data, "Sheet1");
@@ -102,10 +102,10 @@ public class ExcelPerformanceTests : IDisposable
             writer.WriteSheet(data, "Sheet3");
             writer.Complete();
         }
-        sw.Stop();
+        var swElapsed = sw.GetElapsedTime();
 
         Assert.True(File.Exists(filePath));
-        Assert.True(sw.ElapsedMilliseconds < 10000, $"写入3个Sheet各5000行耗时 {sw.ElapsedMilliseconds}ms，应该小于10000ms");
+        Assert.True((long)swElapsed.TotalMilliseconds < 10000, $"写入3个Sheet各5000行耗时 {(long)swElapsed.TotalMilliseconds}ms，应该小于10000ms");
     }
 
     #endregion
@@ -124,12 +124,12 @@ public class ExcelPerformanceTests : IDisposable
         });
         Excel.SaveAs(filePath, data);
 
-        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var sw = TUtility.ValueStopwatch.StartNew();
         var result = Excel.Query<TestModels.SimpleModel>(filePath).ToList();
-        sw.Stop();
+        var swElapsed = sw.GetElapsedTime();
 
         Assert.Equal(10000, result.Count);
-        Assert.True(sw.ElapsedMilliseconds < 5000, $"读取10000行耗时 {sw.ElapsedMilliseconds}ms，应该小于5000ms");
+        Assert.True((long)swElapsed.TotalMilliseconds < 5000, $"读取10000行耗时 {(long)swElapsed.TotalMilliseconds}ms，应该小于5000ms");
     }
 
     [Fact]
@@ -144,12 +144,12 @@ public class ExcelPerformanceTests : IDisposable
         });
         Excel.SaveAs(filePath, data);
 
-        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var sw = TUtility.ValueStopwatch.StartNew();
         var result = Excel.Query<TestModels.SimpleModel>(filePath).ToList();
-        sw.Stop();
+        var swElapsed = sw.GetElapsedTime();
 
         Assert.Equal(100000, result.Count);
-        Assert.True(sw.ElapsedMilliseconds < 30000, $"读取100000行耗时 {sw.ElapsedMilliseconds}ms，应该小于30000ms");
+        Assert.True((long)swElapsed.TotalMilliseconds < 30000, $"读取100000行耗时 {(long)swElapsed.TotalMilliseconds}ms，应该小于30000ms");
     }
 
     [Fact]
@@ -164,12 +164,12 @@ public class ExcelPerformanceTests : IDisposable
         });
         await Excel.SaveAsAsync(filePath, data);
 
-        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var sw = TUtility.ValueStopwatch.StartNew();
         var result = await Excel.QueryAsync<TestModels.SimpleModel>(filePath).ToListAsync();
-        sw.Stop();
+        var swElapsed = sw.GetElapsedTime();
 
         Assert.Equal(10000, result.Count);
-        Assert.True(sw.ElapsedMilliseconds < 5000, $"异步读取10000行耗时 {sw.ElapsedMilliseconds}ms，应该小于5000ms");
+        Assert.True((long)swElapsed.TotalMilliseconds < 5000, $"异步读取10000行耗时 {(long)swElapsed.TotalMilliseconds}ms，应该小于5000ms");
     }
 
     [Fact]
@@ -184,12 +184,12 @@ public class ExcelPerformanceTests : IDisposable
         });
         Excel.SaveAs(filePath, data);
 
-        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var sw = TUtility.ValueStopwatch.StartNew();
         var result = Excel.QueryAsDictionary(filePath).ToList();
-        sw.Stop();
+        var swElapsed = sw.GetElapsedTime();
 
         Assert.Equal(10000, result.Count);
-        Assert.True(sw.ElapsedMilliseconds < 5000, $"字典方式读取10000行耗时 {sw.ElapsedMilliseconds}ms，应该小于5000ms");
+        Assert.True((long)swElapsed.TotalMilliseconds < 5000, $"字典方式读取10000行耗时 {(long)swElapsed.TotalMilliseconds}ms，应该小于5000ms");
     }
 
     #endregion
