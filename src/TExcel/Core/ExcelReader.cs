@@ -141,7 +141,7 @@ public sealed class ExcelReader : IExcelReader
     }
 
     /// <summary>读取独立的行快照及工作表行号，调用者可单次解析表头并按列访问。</summary>
-    public IEnumerable<ExcelRow> ReadSheetRows(string? sheetName = null, bool hasHeader = true, CancellationToken cancellationToken = default)
+    public IEnumerable<ExcelRow> ReadSheetRows(string? sheetName = null, bool hasHeader = true, CancellationToken cancellationToken = default, bool includeCellFacts = false)
     {
         ObjectDisposedException.ThrowIf(_disposed, typeof(ExcelReader));
         EnsureSheetsLoaded(cancellationToken);
@@ -149,7 +149,7 @@ public sealed class ExcelReader : IExcelReader
         var sheet = GetSheetInfo(sheetName);
         var entry = GetSheetEntry(sheet);
 
-        return ReadSheetRowsInternal(entry, hasHeader, cancellationToken);
+        return ReadSheetRowsInternal(entry, hasHeader, cancellationToken, includeCellFacts);
     }
 
     /// <inheritdoc/>
@@ -407,12 +407,12 @@ public sealed class ExcelReader : IExcelReader
     }
 
     /// <summary>仅在公开行输出边界复制有效列，内部缓冲不会逃逸给调用者。</summary>
-    private IEnumerable<ExcelRow> ReadSheetRowsInternal(ZipArchiveEntry entry, bool hasHeader, CancellationToken cancellationToken)
+    private IEnumerable<ExcelRow> ReadSheetRowsInternal(ZipArchiveEntry entry, bool hasHeader, CancellationToken cancellationToken, bool includeCellFacts = false)
     {
-        foreach (var row in ReadRowBuffers(entry, cancellationToken))
+        foreach (var row in ReadRowBuffers(entry, cancellationToken, includeCellFacts))
         {
             if (hasHeader) { hasHeader = false; continue; }
-            yield return new ExcelRow(row.Number, CopyRowValues(row));
+            yield return new ExcelRow(row.Number, CopyRowValues(row)) { Cells = includeCellFacts ? row.Cells.ToArray() : [] };
         }
     }
 
@@ -427,11 +427,11 @@ public sealed class ExcelReader : IExcelReader
     }
 
     /// <summary>同步 XML 推进；借用行只在下一次推进之前有效，所有投影须在此期间完成。</summary>
-    private IEnumerable<SheetRowBuffer> ReadRowBuffers(ZipArchiveEntry entry, CancellationToken cancellationToken)
+    private IEnumerable<SheetRowBuffer> ReadRowBuffers(ZipArchiveEntry entry, CancellationToken cancellationToken, bool includeCellFacts = false)
     {
         using var stream = entry.Open();
         using var reader = XmlReader.Create(stream, new XmlReaderSettings { IgnoreWhitespace = true, IgnoreComments = true });
-        var row = new SheetRowBuffer();
+        var row = new SheetRowBuffer { CaptureFacts = includeCellFacts };
         while (reader.Read())
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -439,7 +439,8 @@ public sealed class ExcelReader : IExcelReader
             else if (reader.NodeType == XmlNodeType.Element && reader.LocalName == "c")
             {
                 var cellType = row.PrepareCell(reader);
-                row.SetValue(ReadCellValue(reader, cellType));
+                var value = ReadCellValue(reader, cellType);
+                row.SetValue(value.Value, cellType, value.Raw, value.HasFormula);
             }
             else if (reader.NodeType == XmlNodeType.EndElement && reader.LocalName == "row" && row.Count > 0)
                 yield return row;
@@ -459,7 +460,8 @@ public sealed class ExcelReader : IExcelReader
             else if (reader.NodeType == XmlNodeType.Element && reader.LocalName == "c")
             {
                 var cellType = row.PrepareCell(reader);
-                row.SetValue(await ReadCellValueAsync(reader, cellType).ConfigureAwait(false));
+                var value = await ReadCellValueAsync(reader, cellType).ConfigureAwait(false);
+                row.SetValue(value.Value, cellType, value.Raw, value.HasFormula);
             }
             else if (reader.NodeType == XmlNodeType.EndElement && reader.LocalName == "row" && row.Count > 0)
                 yield return row;
@@ -546,8 +548,14 @@ public sealed class ExcelReader : IExcelReader
         internal int Number;
         /// <summary>有效列范围包含稀疏单元格之间的空列。</summary>
         internal int Count;
+        /// <summary>格式事实仅由显式请求它的行消费者收集。</summary>
+        internal bool CaptureFacts;
+        /// <summary>单行事实缓冲在推进时清空，独立快照由公开输出边界复制。</summary>
+        internal List<ExcelCell> Cells = [];
         /// <summary>缺省单元格引用时依据上一单元格位置递增。</summary>
         private int _column = -1;
+        /// <summary>物理单元格数量独立计数，重复引用也不能使单行缓冲无限增长。</summary>
+        private int _cellCount;
 
         /// <summary>为当前工作表建立空缓冲，首次单元格到达时再扩容。</summary>
         public SheetRowBuffer() { }
@@ -557,15 +565,20 @@ public sealed class ExcelReader : IExcelReader
         {
             Number = TryReadRowNumber(reader) ?? Number + 1;
             _column = -1;
+            _cellCount = 0;
             Count = 0;
             Array.Clear(Values);
+            Cells.Clear();
         }
 
-        /// <summary>列引用仅决定位置，缺省引用仍保留单元格类型并统一检查容量。</summary>
+        /// <summary>缺省引用按序推进，显式无效列及超出 XLSX 单行容量的内容在扩容前拒绝。</summary>
         internal string? PrepareCell(XmlReader reader)
         {
-            var hasReference = TryReadCellAttributes(reader, out _, out var cellType, out var column);
+            var hasReference = TryReadCellAttributes(reader, out var cellReference, out var cellType, out var column);
+            if (cellReference != null && !hasReference) throw new InvalidDataException("The worksheet contains an invalid cell column reference.");
             _column = hasReference ? column : _column + 1;
+            if (++_cellCount > Internal.CellReferenceHelper.MaxColumnCount || (uint)_column >= Internal.CellReferenceHelper.MaxColumnCount)
+                throw new InvalidDataException("The worksheet row exceeds the XLSX column limit.");
             if (_column >= Values.Length)
             {
                 var length = Values.Length == 0 ? 16 : Values.Length;
@@ -577,7 +590,11 @@ public sealed class ExcelReader : IExcelReader
         }
 
         /// <summary>保存已解码的不可变文本，供本行所有投影复用。</summary>
-        internal void SetValue(string? value) => Values[_column] = value;
+        internal void SetValue(string? value, string? type, string? raw, bool hasFormula)
+        {
+            Values[_column] = value;
+            if (CaptureFacts) Cells.Add(new(_column + 1, type, raw, hasFormula));
+        }
     }
 
     /// <summary>
@@ -663,26 +680,31 @@ public sealed class ExcelReader : IExcelReader
     /// </summary>
     /// <param name="reader">XML 读取器，当前位置在 &lt;c&gt; 元素</param>
     /// <param name="cellType">单元格类型属性值，如 "s"、"b" 等</param>
-    /// <returns>单元格的字符串值，空单元格返回 null</returns>
-    private string? ReadCellValue(XmlReader reader, string? cellType)
+    /// <returns>解码文本、原始值词法和公式存在标记，空值为 null。</returns>
+    private (string? Value, string? Raw, bool HasFormula) ReadCellValue(XmlReader reader, string? cellType)
     {
         if (reader.IsEmptyElement)
-            return null;
+            return default;
 
         string? value = null;
         StringBuilder? inlineStringBuilder = null;
         var startDepth = reader.Depth;
+        var hasFormula = false;
+        var advance = true;
 
-        while (reader.Read())
+        while (!reader.EOF)
         {
+            if (advance && !reader.Read()) break;
+            advance = true;
             if (reader.NodeType == XmlNodeType.EndElement && reader.Depth == startDepth)
                 break;
 
-            if (reader.NodeType == XmlNodeType.Element && reader.LocalName == "v")
+            if (reader.NodeType == XmlNodeType.Element && reader.LocalName == "f")
+                hasFormula = true;
+            else if (reader.NodeType == XmlNodeType.Element && reader.LocalName == "v")
             {
                 value = reader.ReadElementContentAsString();
-                if (cellType != "inlineStr")
-                    break;
+                advance = false;
             }
             else if (cellType == "inlineStr" && reader.NodeType == XmlNodeType.Element && reader.LocalName == "t")
             {
@@ -691,26 +713,14 @@ public sealed class ExcelReader : IExcelReader
                     value = segment;
                 else
                     (inlineStringBuilder ??= new StringBuilder(value)).Append(segment);
+                advance = false;
             }
         }
 
         if (cellType == "inlineStr" && inlineStringBuilder != null)
             value = inlineStringBuilder.ToString();
 
-        if (value == null)
-            return null;
-
-        if (cellType == "s" && int.TryParse(value, out var sharedStringIndex))
-        {
-            EnsureSharedStringsLoaded();
-            if ((uint)sharedStringIndex < (uint)_sharedStrings!.Count)
-                return _sharedStrings[sharedStringIndex];
-        }
-
-        if (cellType == "b")
-            return s_boolStrings[value == "1" ? 1 : 0];
-
-        return DecodeOpenXmlEscape(value);
+        return (DecodeCellValue(value, cellType), value, hasFormula);
     }
 
     /// <summary>
@@ -723,26 +733,31 @@ public sealed class ExcelReader : IExcelReader
     /// </summary>
     /// <param name="reader">XML 读取器，当前位置在 &lt;c&gt; 元素</param>
     /// <param name="cellType">单元格类型属性值，如 "s"、"b" 等</param>
-    /// <returns>单元格的字符串值，空单元格返回 null</returns>
-    private async ValueTask<string?> ReadCellValueAsync(XmlReader reader, string? cellType)
+    /// <returns>解码文本、原始值词法和公式存在标记，空值为 null。</returns>
+    private async ValueTask<(string? Value, string? Raw, bool HasFormula)> ReadCellValueAsync(XmlReader reader, string? cellType)
     {
         if (reader.IsEmptyElement)
-            return null;
+            return default;
 
         string? value = null;
         StringBuilder? inlineStringBuilder = null;
         var startDepth = reader.Depth;
+        var hasFormula = false;
+        var advance = true;
 
-        while (await reader.ReadAsync().ConfigureAwait(false))
+        while (!reader.EOF)
         {
+            if (advance && !await reader.ReadAsync().ConfigureAwait(false)) break;
+            advance = true;
             if (reader.NodeType == XmlNodeType.EndElement && reader.Depth == startDepth)
                 break;
 
-            if (reader.NodeType == XmlNodeType.Element && reader.LocalName == "v")
+            if (reader.NodeType == XmlNodeType.Element && reader.LocalName == "f")
+                hasFormula = true;
+            else if (reader.NodeType == XmlNodeType.Element && reader.LocalName == "v")
             {
                 value = await reader.ReadElementContentAsStringAsync().ConfigureAwait(false);
-                if (cellType != "inlineStr")
-                    break;
+                advance = false;
             }
             else if (cellType == "inlineStr" && reader.NodeType == XmlNodeType.Element && reader.LocalName == "t")
             {
@@ -751,15 +766,20 @@ public sealed class ExcelReader : IExcelReader
                     value = segment;
                 else
                     (inlineStringBuilder ??= new StringBuilder(value)).Append(segment);
+                advance = false;
             }
         }
 
         if (cellType == "inlineStr" && inlineStringBuilder != null)
             value = inlineStringBuilder.ToString();
 
-        if (value == null)
-            return null;
+        return (DecodeCellValue(value, cellType), value, hasFormula);
+    }
 
+    /// <summary>同步与异步读取共用类型解码，原始词法独立保留给格式检查。</summary>
+    private string? DecodeCellValue(string? value, string? cellType)
+    {
+        if (value == null) return null;
         if (cellType == "s" && int.TryParse(value, out var sharedStringIndex))
         {
             EnsureSharedStringsLoaded();

@@ -25,6 +25,11 @@ public sealed class CsvWriter : IExcelWriter
     public TimeSpan? TimeZone { get; set; }
 
     /// <summary>
+    /// 在单元格写出时按事件日期应用命名时区，优先于固定偏移且不改写源行。
+    /// </summary>
+    public TimeZoneInfo? NamedTimeZone { get; set; }
+
+    /// <summary>
     /// Creates a CSV writer over the given stream.
     /// </summary>
     public CsvWriter(Stream stream, bool leaveOpen = false, bool emitBom = true)
@@ -449,6 +454,8 @@ public sealed class CsvWriter : IExcelWriter
         if (type == typeof(DateTimeOffset))
         {
             var dateTimeOffset = (DateTimeOffset)value;
+            if (NamedTimeZone != null)
+                dateTimeOffset = TimeZoneInfo.ConvertTime(dateTimeOffset, NamedTimeZone);
             return string.IsNullOrEmpty(format)
                 ? dateTimeOffset.ToString("yyyy-MM-dd HH:mm:ss.fff zzz", CultureInfo.InvariantCulture)
                 : dateTimeOffset.ToString(format, CultureInfo.InvariantCulture);
@@ -497,8 +504,16 @@ public sealed class CsvWriter : IExcelWriter
             : value.ToString() ?? string.Empty;
     }
 
+    /// <summary>
+    /// 仅在写出边界把 UTC 瞬间投影到目标时钟，命名时区按该日期应用夏令时。
+    /// </summary>
     private DateTime ApplyTimeZone(DateTime dateTime)
     {
+        if (NamedTimeZone != null)
+        {
+            var utc = dateTime.Kind == DateTimeKind.Local ? dateTime.ToUniversalTime() : DateTime.SpecifyKind(dateTime, DateTimeKind.Utc);
+            return DateTime.SpecifyKind(TimeZoneInfo.ConvertTimeFromUtc(utc, NamedTimeZone), DateTimeKind.Unspecified);
+        }
         if (TimeZone.HasValue)
         {
             return dateTime.Kind switch

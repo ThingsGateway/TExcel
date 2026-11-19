@@ -400,6 +400,8 @@ public static class CellReferenceHelper
             {
                 break;
             }
+            if (columnIndex > MaxColumnCount)
+                return false;
         }
 
         if (position == 0)

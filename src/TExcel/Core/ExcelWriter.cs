@@ -101,6 +101,11 @@ public sealed class ExcelWriter : IExcelWriter
     public TimeSpan? TimeZone { get; set; }
 
     /// <summary>
+    /// 在单元格写出时按事件日期应用命名时区，优先于固定偏移且不改写源行。
+    /// </summary>
+    public TimeZoneInfo? NamedTimeZone { get; set; }
+
+    /// <summary>
     /// 初始化 ExcelWriter 实例
     /// </summary>
     /// <param name="stream">输出流，Excel 内容将写入此流</param>
@@ -1807,9 +1812,13 @@ public sealed class ExcelWriter : IExcelWriter
         else if (type == typeof(DateTime))
         {
             var dateTime = (DateTime)value;
-            if (TimeZone.HasValue)
+            if (NamedTimeZone != null)
             {
-                // 配置了时区偏移量时，按指定时区转换
+                var utc = dateTime.Kind == DateTimeKind.Local ? dateTime.ToUniversalTime() : DateTime.SpecifyKind(dateTime, DateTimeKind.Utc);
+                dateTime = DateTime.SpecifyKind(TimeZoneInfo.ConvertTimeFromUtc(utc, NamedTimeZone), DateTimeKind.Unspecified);
+            }
+            else if (TimeZone.HasValue)
+            {
                 dateTime = dateTime.Kind switch
                 {
                     DateTimeKind.Utc => dateTime + TimeZone.Value,
@@ -1841,6 +1850,8 @@ public sealed class ExcelWriter : IExcelWriter
         else if (type == typeof(DateTimeOffset))
         {
             var dateTimeOffset = (DateTimeOffset)value;
+            if (NamedTimeZone != null)
+                dateTimeOffset = TimeZoneInfo.ConvertTime(dateTimeOffset, NamedTimeZone);
             var formatted = !string.IsNullOrEmpty(format) ? dateTimeOffset.ToString(format, CultureInfo.InvariantCulture) : dateTimeOffset.ToString("O");
             var stringIndex = _sharedStrings.GetOrAdd(formatted);
             sb.Append(Internal.OpenXmlConstants.CellStartPrefix);

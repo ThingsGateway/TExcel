@@ -15,6 +15,13 @@ public interface IExcelWriter : IDisposable, IAsyncDisposable
     TimeSpan? TimeZone { get; set; }
 
     /// <summary>
+    /// 按每个时间值的发生日期投影到命名时区，优先于固定 TimeZone 偏移。
+    /// DateTime 的 Unspecified 按 UTC 解释；DateTimeOffset 保留同一瞬间并应用历史偏移。
+    /// 仅改变写出值，不修改源实体或字典。
+    /// </summary>
+    TimeZoneInfo? NamedTimeZone { get; set; }
+
+    /// <summary>
     /// 写入实体列表到指定的 Sheet
     /// </summary>
     /// <typeparam name="T">实体类型</typeparam>

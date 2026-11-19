@@ -71,7 +71,8 @@ public interface IExcelReader : IDisposable, IAsyncDisposable
     /// <param name="sheetName">工作表名称，未指定时选择第一个工作表。</param>
     /// <param name="hasHeader">是否跳过第一个非空行作为表头。</param>
     /// <param name="cancellationToken">取消令牌。</param>
-    IEnumerable<ExcelRow> ReadSheetRows(string? sheetName = null, bool hasHeader = true, CancellationToken cancellationToken = default);
+    /// <param name="includeCellFacts">同时保留当前行的原始类型、词法和公式事实。</param>
+    IEnumerable<ExcelRow> ReadSheetRows(string? sheetName = null, bool hasHeader = true, CancellationToken cancellationToken = default, bool includeCellFacts = false);
 
     /// <summary>
     /// 异步读取指定 Sheet 的数据为二维数组
