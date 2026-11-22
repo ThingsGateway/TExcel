@@ -1,6 +1,4 @@
-﻿using System.Diagnostics;
-
-using TExcel;
+﻿using TExcel;
 
 const int RowCount = 200_000;
 var outputDir = Path.Combine(Path.GetTempPath(), "TExcelDemo");
