@@ -12,13 +12,15 @@
 
 </div>
 
+开发手册：[中文](https://common.thingsgateway.cn/docs/excel/) · [English](https://common.thingsgateway.cn/en/docs/excel/) · [快速开始](https://common.thingsgateway.cn/docs/excel/quickstart/) · [性能与大文件处理](https://common.thingsgateway.cn/docs/excel/performance/) · [API 参考](https://common.thingsgateway.cn/docs/excel/reference/)。
+
 ---
 
 ## 中文
 
 ### 项目简介
 
-TExcel 是一个为 .NET 平台设计的轻量级、高性能 Excel 读写库。它提供了简洁流畅的 API，支持流式操作，无需任何第三方依赖，并针对高性能场景进行了深度优化，完美支持 AOT 编译。
+TExcel 是一个为 .NET 平台设计的轻量级 Excel 读写库。逐行解析工作表、复用列绑定、分批生成 XML，减少完整工作表和中间结果对象。无需 Microsoft Excel 或其他 Excel 引擎，通用工具依赖为 `TUtility.Core`，支持 AOT 编译。
 
 ### 核心特性
 
@@ -31,7 +33,9 @@ TExcel 是一个为 .NET 平台设计的轻量级、高性能 Excel 读写库。
 
 ### 性能测试
 
-TExcel 与 MiniExcel 的性能对比测试结果：
+以下为仓库保留的 .NET 8.0.25 历史报告。采用预热 3 次、测量 10 次的 Job，十万行实体读取平均 **238.77 ms**，相比 MiniExcel 耗时减少 **52.5%**；十万行写入平均 **182.87 ms**，累计托管分配减少 **82.3%**。`ShortRun` 是独立测试组，不与该 Job 混算。
+
+规模对照、源码机制、流式供数和输出缓冲选择见 [性能与大文件处理](https://common.thingsgateway.cn/docs/excel/performance/)。原始环境和完整数据如下：
 ```
 
 BenchmarkDotNet v0.15.8, Windows 11 (10.0.26200.8246/25H2/2025Update/HudsonValley2)
@@ -85,7 +89,7 @@ WarmupCount=3
 
 
 
-TExcel 在读写速度和内存占用方面均表现优异，内存占用仅为 MiniExcel 的 1/5 到 1/3。
+`Allocated` 是一次操作的累计托管分配，不是峰值内存。该报告的十万行实体写入、实体列表读取分别比对照少分配 82.3%、84.3%；实际内存还受共享字符串、保留结果和输出缓冲影响。报告未记录被测库的精确提交或包版本，评估当前版本应在目标环境重新测量。
 
 ### 快速开始
 
@@ -268,7 +272,7 @@ dotnet run -c Release
 
 ### 相关链接
 
-- Gitee: https://gitee.com/ThingsGateway/ThingsGateway
+- Gitee: https://gitee.com/diego2098/TExcel
 - GitHub: https://github.com/kimdiego2098/ThingsGateway
-- 文档: https://runtime.thingsgateway.cn/
+- 文档: https://common.thingsgateway.cn/docs/excel/
 - QQ群: 605534569
