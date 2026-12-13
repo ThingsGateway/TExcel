@@ -12,7 +12,7 @@
 
 </div>
 
-开发手册：[中文](https://common.thingsgateway.cn/docs/excel/) · [English](https://common.thingsgateway.cn/en/docs/excel/) · [快速开始](https://common.thingsgateway.cn/docs/excel/quickstart/) · [性能与大文件处理](https://common.thingsgateway.cn/docs/excel/performance/) · [API 参考](https://common.thingsgateway.cn/docs/excel/reference/)。
+开发手册：[中文](https://common.thingsgateway.cn/docs/excel/) · [English](https://common.thingsgateway.cn/en/docs/excel/) · [快速开始](https://common.thingsgateway.cn/docs/excel/quickstart/) · [性能与大文件处理](https://common.thingsgateway.cn/docs/excel/performance/) · [API 参考](https://common.thingsgateway.cn/docs/excel/reference/) · [更新日志](https://common.thingsgateway.cn/docs/excel/changelog/) · [Changelog](https://common.thingsgateway.cn/en/docs/excel/changelog/)。
 
 ## 项目简介
 
