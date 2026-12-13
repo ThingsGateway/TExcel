@@ -491,7 +491,7 @@ public static partial class Excel
         var archive = entry.Archive;
         var fullName = entry.FullName;
         entry.Delete();
-        var replacement = archive.CreateEntry(fullName, CompressionLevel.Fastest);
+        var replacement = archive.CreateEntry(fullName, Internal.OpenXmlConstants.EntryCompression);
         using var stream = replacement.Open();
         document.Save(stream, SaveOptions.DisableFormatting);
     }

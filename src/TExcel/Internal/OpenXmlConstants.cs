@@ -7,6 +7,9 @@ namespace TExcel.Internal;
 /// </summary>
 internal static class OpenXmlConstants
 {
+    /// <summary>导出工作簿和重写工作表样式时统一使用的 ZIP 条目压缩级别。</summary>
+    public const CompressionLevel EntryCompression = CompressionLevel.Optimal;
+
     /// <summary>
     /// [Content_Types].xml 文件路径，定义包内各部件的内容类型
     /// </summary>
