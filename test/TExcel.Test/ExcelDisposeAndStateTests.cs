@@ -79,7 +79,8 @@ public class ExcelDisposeAndStateTests : IDisposable
         Excel.SaveAs(file, new[] { new TestModels.SimpleModel { Id = 1, Name = "A", Age = 10 } });
 
         var reader = new ExcelReader(file);
-        reader.Dispose();
+        await reader.DisposeAsync();
+        Assert.Throws<ObjectDisposedException>(() => reader.GetSheets());
     }
 
     [Fact]
@@ -89,8 +90,9 @@ public class ExcelDisposeAndStateTests : IDisposable
         Excel.SaveAs(file, new[] { new TestModels.SimpleModel { Id = 1, Name = "A", Age = 10 } });
 
         var reader = new ExcelReader(file);
-        reader.Dispose();
-        reader.Dispose();
+        await reader.DisposeAsync();
+        await reader.DisposeAsync();
+        Assert.Throws<ObjectDisposedException>(() => reader.GetSheets());
     }
 
     [Fact]
@@ -100,9 +102,12 @@ public class ExcelDisposeAndStateTests : IDisposable
         Excel.SaveAs(file, new[] { new TestModels.SimpleModel { Id = 1, Name = "A", Age = 10 } });
 
         var reader = new ExcelReader(file);
-        reader.Dispose();
+        await reader.DisposeAsync();
 
         Assert.Throws<ObjectDisposedException>(() => reader.GetSheets());
+        Assert.Throws<ObjectDisposedException>(() => reader.ReadSheet<TestModels.SimpleModel>().ToList());
+        Assert.Throws<ObjectDisposedException>(() => reader.ReadSheetAsDictionary().ToList());
+        Assert.Throws<ObjectDisposedException>(() => reader.ReadSheetAsArray().ToList());
     }
 
     [Fact]
@@ -111,11 +116,13 @@ public class ExcelDisposeAndStateTests : IDisposable
         var file = Path.Combine(_tempDir, "reader_await_using.xlsx");
         Excel.SaveAs(file, new[] { new TestModels.SimpleModel { Id = 1, Name = "A", Age = 10 } });
 
-        using (var reader = new ExcelReader(file))
+        var reader = new ExcelReader(file);
+        await using (reader)
         {
             var sheets = reader.GetSheets();
             Assert.Single(sheets);
         }
+        Assert.Throws<ObjectDisposedException>(() => reader.GetSheets());
     }
 
     [Fact]
