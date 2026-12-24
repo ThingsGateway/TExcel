@@ -28,7 +28,7 @@
 
 		</NoWarn>
 
-		<TExcelVersion>2.2.2</TExcelVersion>
+		<TExcelVersion>2.2.3</TExcelVersion>
 
 		<TUtilityVersion>2.1.5</TUtilityVersion>
 		<TUtilityAnalyzerVersion>2.2.2</TUtilityAnalyzerVersion>

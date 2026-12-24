@@ -230,6 +230,34 @@ public sealed class ExcelWriter : IExcelWriter
         SetTypedEnumColumns(columns, printHeader);
     }
 
+    /// <summary>按调用方提供的固定列投影流式写入实体，避免为每行创建字典。</summary>
+    public async ValueTask WriteProjectedSheetAsync<T>(IEnumerable<T> data,
+        IReadOnlyList<(string Name, Func<T, object?> Getter)> columns,
+        string sheetName = "Sheet1", bool printHeader = true, CancellationToken cancellationToken = default)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, typeof(ExcelWriter));
+        ThrowIfCompleted();
+        ArgumentNullException.ThrowIfNull(data);
+        ArgumentNullException.ThrowIfNull(columns);
+
+        var sheetFileName = AddSheet(sheetName);
+        await WriteProjectedSheetInternalAsync(data, columns, sheetFileName, printHeader, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>按调用方提供的固定列投影异步写入实体，保持单行流式占用。</summary>
+    public async ValueTask WriteProjectedSheetAsync<T>(IAsyncEnumerable<T> data,
+        IReadOnlyList<(string Name, Func<T, object?> Getter)> columns,
+        string sheetName = "Sheet1", bool printHeader = true, CancellationToken cancellationToken = default)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, typeof(ExcelWriter));
+        ThrowIfCompleted();
+        ArgumentNullException.ThrowIfNull(data);
+        ArgumentNullException.ThrowIfNull(columns);
+
+        var sheetFileName = AddSheet(sheetName);
+        await WriteProjectedSheetInternalAsync(data, columns, sheetFileName, printHeader, cancellationToken).ConfigureAwait(false);
+    }
+
     /// <summary>
     /// 将字典数据集合写入 Excel 工作表
     /// </summary>
@@ -1004,6 +1032,105 @@ public sealed class ExcelWriter : IExcelWriter
         await _openSheetWriter.WriteAsync(stringBuilder, cancellationToken).ConfigureAwait(false);
         _openSheetRowIndex = rowIndex;
         _openSheetColumns = columns;
+    }
+
+    private async ValueTask WriteProjectedSheetInternalAsync<T>(IEnumerable<T> data,
+        IReadOnlyList<(string Name, Func<T, object?> Getter)> columns,
+        string sheetFileName, bool printHeader, CancellationToken cancellationToken)
+    {
+        CloseOpenSheet();
+        _openSheetFirstDataRow = printHeader ? 2 : 1;
+
+        var entry = _zipArchive!.CreateEntry("xl/worksheets/" + sheetFileName, OpenXmlConstants.EntryCompression);
+        _openSheetStream = entry.Open();
+        _openSheetWriter = new StreamWriter(_openSheetStream, Encoding.UTF8, BufferSize, true);
+
+        var stringBuilder = new StringBuilder(BufferSize);
+        stringBuilder.Append(Internal.OpenXmlConstants.XmlDeclaration);
+        stringBuilder.Append(Internal.OpenXmlConstants.WorksheetStart);
+
+        var rowIndex = 0;
+        var columnCount = columns.Count;
+        ValidateColumnCount(columnCount);
+        if (printHeader)
+        {
+            AppendRowStart(stringBuilder, rowIndex);
+            for (var col = 0; col < columnCount; col++)
+                AppendSharedStringCell(stringBuilder, rowIndex, col, _sharedStrings.GetOrAdd(columns[col].Name));
+            AppendRowEnd(stringBuilder);
+            rowIndex++;
+        }
+
+        var batchCount = 0;
+        foreach (var item in data)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            AppendRowStart(stringBuilder, rowIndex);
+            for (var col = 0; col < columnCount; col++)
+                AppendCellValue(stringBuilder, rowIndex, col, columns[col].Getter(item));
+            AppendRowEnd(stringBuilder);
+            rowIndex++;
+
+            if (++batchCount >= RowBatchSize)
+            {
+                await _openSheetWriter.WriteAsync(stringBuilder, cancellationToken).ConfigureAwait(false);
+                stringBuilder.Clear();
+                batchCount = 0;
+            }
+        }
+
+        await _openSheetWriter.WriteAsync(stringBuilder, cancellationToken).ConfigureAwait(false);
+        _openSheetRowIndex = rowIndex;
+        _openSheetColumns = null;
+    }
+
+    private async ValueTask WriteProjectedSheetInternalAsync<T>(IAsyncEnumerable<T> data,
+        IReadOnlyList<(string Name, Func<T, object?> Getter)> columns,
+        string sheetFileName, bool printHeader, CancellationToken cancellationToken)
+    {
+        CloseOpenSheet();
+        _openSheetFirstDataRow = printHeader ? 2 : 1;
+
+        var entry = _zipArchive!.CreateEntry("xl/worksheets/" + sheetFileName, OpenXmlConstants.EntryCompression);
+        _openSheetStream = entry.Open();
+        _openSheetWriter = new StreamWriter(_openSheetStream, Encoding.UTF8, BufferSize, true);
+
+        var stringBuilder = new StringBuilder(BufferSize);
+        stringBuilder.Append(Internal.OpenXmlConstants.XmlDeclaration);
+        stringBuilder.Append(Internal.OpenXmlConstants.WorksheetStart);
+
+        var rowIndex = 0;
+        var columnCount = columns.Count;
+        ValidateColumnCount(columnCount);
+        if (printHeader)
+        {
+            AppendRowStart(stringBuilder, rowIndex);
+            for (var col = 0; col < columnCount; col++)
+                AppendSharedStringCell(stringBuilder, rowIndex, col, _sharedStrings.GetOrAdd(columns[col].Name));
+            AppendRowEnd(stringBuilder);
+            rowIndex++;
+        }
+
+        var batchCount = 0;
+        await foreach (var item in data.WithCancellation(cancellationToken).ConfigureAwait(false))
+        {
+            AppendRowStart(stringBuilder, rowIndex);
+            for (var col = 0; col < columnCount; col++)
+                AppendCellValue(stringBuilder, rowIndex, col, columns[col].Getter(item));
+            AppendRowEnd(stringBuilder);
+            rowIndex++;
+
+            if (++batchCount >= RowBatchSize)
+            {
+                await _openSheetWriter.WriteAsync(stringBuilder, cancellationToken).ConfigureAwait(false);
+                stringBuilder.Clear();
+                batchCount = 0;
+            }
+        }
+
+        await _openSheetWriter.WriteAsync(stringBuilder, cancellationToken).ConfigureAwait(false);
+        _openSheetRowIndex = rowIndex;
+        _openSheetColumns = null;
     }
 
     /// <summary>

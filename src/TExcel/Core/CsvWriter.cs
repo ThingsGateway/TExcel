@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Reflection;
 using System.Text;
 
+using TUtility.Extension;
 using TUtility.Json.Extension;
 
 namespace TExcel;
@@ -82,7 +83,7 @@ public sealed class CsvWriter : IExcelWriter
         foreach (var item in data)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            WriteRow(columns.Select(column => FormatCellValue(column.Property.GetValue(item), column.Format)));
+            WriteRow(columns.Select(column => FormatCellValue(column.Property.GetValueFast(item), column.Format)));
         }
     }
 
@@ -114,7 +115,7 @@ public sealed class CsvWriter : IExcelWriter
         foreach (var item in data)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            await WriteRowAsync(columns.Select(column => FormatCellValue(column.Property.GetValue(item), column.Format))).ConfigureAwait(false);
+            await WriteRowAsync(columns.Select(column => FormatCellValue(column.Property.GetValueFast(item), column.Format))).ConfigureAwait(false);
         }
     }
 
@@ -139,7 +140,7 @@ public sealed class CsvWriter : IExcelWriter
 
         await foreach (var item in data.WithCancellation(cancellationToken).ConfigureAwait(false))
         {
-            await WriteRowAsync(columns.Select(column => FormatCellValue(column.Property.GetValue(item), column.Format))).ConfigureAwait(false);
+            await WriteRowAsync(columns.Select(column => FormatCellValue(column.Property.GetValueFast(item), column.Format))).ConfigureAwait(false);
         }
     }
 
@@ -159,7 +160,7 @@ public sealed class CsvWriter : IExcelWriter
         foreach (var item in data)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            WriteRow(_openSheetColumns.Select(column => FormatCellValue(column.Property.GetValue(item), column.Format)));
+            WriteRow(_openSheetColumns.Select(column => FormatCellValue(column.Property.GetValueFast(item), column.Format)));
         }
     }
 
@@ -179,7 +180,7 @@ public sealed class CsvWriter : IExcelWriter
         foreach (var item in data)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            await WriteRowAsync(_openSheetColumns.Select(column => FormatCellValue(column.Property.GetValue(item), column.Format))).ConfigureAwait(false);
+            await WriteRowAsync(_openSheetColumns.Select(column => FormatCellValue(column.Property.GetValueFast(item), column.Format))).ConfigureAwait(false);
         }
     }
 
@@ -198,7 +199,7 @@ public sealed class CsvWriter : IExcelWriter
 
         await foreach (var item in data.WithCancellation(cancellationToken).ConfigureAwait(false))
         {
-            await WriteRowAsync(_openSheetColumns.Select(column => FormatCellValue(column.Property.GetValue(item), column.Format))).ConfigureAwait(false);
+            await WriteRowAsync(_openSheetColumns.Select(column => FormatCellValue(column.Property.GetValueFast(item), column.Format))).ConfigureAwait(false);
         }
     }
 
