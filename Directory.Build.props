@@ -28,10 +28,10 @@
 
 		</NoWarn>
 
-		<TExcelVersion>2.2.3</TExcelVersion>
+		<TExcelVersion>2.2.4</TExcelVersion>
 
-		<TUtilityVersion>2.1.5</TUtilityVersion>
-		<TUtilityAnalyzerVersion>2.2.2</TUtilityAnalyzerVersion>
+		<TUtilityVersion>2.2.3</TUtilityVersion>
+		<TUtilityAnalyzerVersion>2.2.3</TUtilityAnalyzerVersion>
 		
 		<LangVersion>preview</LangVersion>
 		<ImplicitUsings>enable</ImplicitUsings>
