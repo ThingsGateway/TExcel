@@ -76,8 +76,6 @@ public static class CellReferenceHelper
     /// <returns>Excel 列名字符串</returns>
     private static string CalculateColumnName(int columnIndex)
     {
-        ValidateColumnIndex(columnIndex);
-
         Span<char> buffer = stackalloc char[3];
         var length = FormatColumnName(columnIndex, buffer);
         return new string(buffer.Slice(0, length));
@@ -98,6 +96,12 @@ public static class CellReferenceHelper
         if (destination.Length < 3)
             throw new ArgumentOutOfRangeException(nameof(destination), "Buffer requires at least 3 characters");
 
+        return WriteColumnName(columnIndex, destination);
+    }
+
+    /// <summary>将已校验的列索引写入至少三个字符的缓冲区，返回列名长度。</summary>
+    private static int WriteColumnName(int columnIndex, Span<char> destination)
+    {
         var index = 2;
         columnIndex++;
 
@@ -136,7 +140,7 @@ public static class CellReferenceHelper
         if (destination.Length < 10)
             throw new ArgumentOutOfRangeException(nameof(destination), "Buffer requires at least 10 characters");
 
-        var columnNameLength = FormatColumnName(columnIndex, destination);
+        var columnNameLength = WriteColumnName(columnIndex, destination);
         var rowNumber = rowIndex + 1;
 
         if (!rowNumber.TryFormat(destination.Slice(columnNameLength), out var rowLength))
@@ -199,26 +203,42 @@ public static class CellReferenceHelper
         if (string.IsNullOrEmpty(columnName))
             throw new ArgumentNullException(nameof(columnName));
 
-        var result = 0;
-        foreach (var ch in columnName)
-        {
-            if (ch is >= 'A' and <= 'Z')
-            {
-                result = result * 26 + (ch - 'A' + 1);
-            }
-            else if (ch is >= 'a' and <= 'z')
-            {
-                result = result * 26 + (ch - 'a' + 1);
-            }
-            else
-            {
-                throw new ArgumentException($"Invalid column name: {columnName}", nameof(columnName));
-            }
-        }
+        var number = ReadColumnNumber(columnName, out var length);
+        if (length != columnName.Length)
+            throw new ArgumentException($"Invalid column name: {columnName}", nameof(columnName));
 
-        var columnIndex = result - 1;
+        var columnIndex = number - 1;
         ValidateColumnIndex(columnIndex);
         return columnIndex;
+    }
+
+    /// <summary>按英文字母累计从 1 开始的列号。只读列前缀时越界即停，完整坐标继续扫描以保留行号的解析和异常顺序。</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static int ReadColumnNumber(ReadOnlySpan<char> value, out int length, int limit = int.MaxValue)
+    {
+        long number = 0;
+        var position = 0;
+        while (position < value.Length && number <= limit)
+        {
+            var ch = value[position];
+            if (ch is >= 'A' and <= 'Z')
+                number = number * 26 + (ch - 'A' + 1);
+            else if (ch is >= 'a' and <= 'z')
+                number = number * 26 + (ch - 'a' + 1);
+            else
+                break;
+            position++;
+        }
+
+        // 超长列名不能回绕成有效列号。仍跳过剩余字母，让完整坐标按原顺序解析行号。
+        if (number > int.MaxValue)
+        {
+            number = int.MaxValue;
+            while (position < value.Length && char.IsAsciiLetter(value[position]))
+                position++;
+        }
+        length = position;
+        return (int)number;
     }
 
     /// <summary>
@@ -229,43 +249,10 @@ public static class CellReferenceHelper
     /// <returns>元组（行索引，列索引），均从0开始</returns>
     /// <exception cref="ArgumentNullException">单元格引用为空</exception>
     /// <exception cref="ArgumentException">单元格引用格式无效</exception>
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public static (int RowIndex, int ColumnIndex) ParseCellReference(string cellReference)
     {
-        if (string.IsNullOrEmpty(cellReference))
-            throw new ArgumentNullException(nameof(cellReference));
-
-        var columnIndex = 0;
-        var position = 0;
-
-        while (position < cellReference.Length)
-        {
-            var ch = cellReference[position];
-            if (ch is >= 'A' and <= 'Z')
-            {
-                columnIndex = columnIndex * 26 + (ch - 'A' + 1);
-                position++;
-            }
-            else if (ch is >= 'a' and <= 'z')
-            {
-                columnIndex = columnIndex * 26 + (ch - 'a' + 1);
-                position++;
-            }
-            else
-            {
-                break;
-            }
-        }
-
-        if (position == 0 || position >= cellReference.Length)
-            throw new ArgumentException($"Invalid cell reference: {cellReference}", nameof(cellReference));
-
-        if (!int.TryParse(cellReference.AsSpan(position), out var rowIndex))
-            throw new ArgumentException($"Invalid cell reference: {cellReference}", nameof(cellReference));
-
-        rowIndex--;
-        columnIndex--;
-        ValidateRowIndex(rowIndex);
-        ValidateColumnIndex(columnIndex);
+        ParseCellReference(cellReference, out var rowIndex, out var columnIndex);
         return (rowIndex, columnIndex);
     }
 
@@ -278,37 +265,15 @@ public static class CellReferenceHelper
     /// <param name="columnIndex">输出列索引（从0开始）</param>
     /// <exception cref="ArgumentNullException">单元格引用为空</exception>
     /// <exception cref="ArgumentException">单元格引用格式无效</exception>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static void ParseCellReference(string cellReference, out int rowIndex, out int columnIndex)
     {
         if (string.IsNullOrEmpty(cellReference))
             throw new ArgumentNullException(nameof(cellReference));
 
-        columnIndex = 0;
-        var position = 0;
-
-        while (position < cellReference.Length)
-        {
-            var ch = cellReference[position];
-            if (ch is >= 'A' and <= 'Z')
-            {
-                columnIndex = columnIndex * 26 + (ch - 'A' + 1);
-                position++;
-            }
-            else if (ch is >= 'a' and <= 'z')
-            {
-                columnIndex = columnIndex * 26 + (ch - 'a' + 1);
-                position++;
-            }
-            else
-            {
-                break;
-            }
-        }
-
-        if (position == 0 || position >= cellReference.Length)
-            throw new ArgumentException($"Invalid cell reference: {cellReference}", nameof(cellReference));
-
-        if (!int.TryParse(cellReference.AsSpan(position), out rowIndex))
+        columnIndex = ReadColumnNumber(cellReference, out var position);
+        if (position == 0 || position == cellReference.Length ||
+            !int.TryParse(cellReference.AsSpan(position), out rowIndex))
             throw new ArgumentException($"Invalid cell reference: {cellReference}", nameof(cellReference));
 
         rowIndex--;
@@ -329,36 +294,9 @@ public static class CellReferenceHelper
     public static bool TryParseCellReference(ReadOnlySpan<char> cellReference, out int rowIndex, out int columnIndex)
     {
         rowIndex = 0;
-        columnIndex = 0;
-
-        if (cellReference.IsEmpty)
-            return false;
-
-        var position = 0;
-
-        while (position < cellReference.Length)
-        {
-            var ch = cellReference[position];
-            if (ch is >= 'A' and <= 'Z')
-            {
-                columnIndex = columnIndex * 26 + (ch - 'A' + 1);
-                position++;
-            }
-            else if (ch is >= 'a' and <= 'z')
-            {
-                columnIndex = columnIndex * 26 + (ch - 'a' + 1);
-                position++;
-            }
-            else
-            {
-                break;
-            }
-        }
-
-        if (position == 0 || position >= cellReference.Length)
-            return false;
-
-        if (!int.TryParse(cellReference.Slice(position), out rowIndex))
+        columnIndex = ReadColumnNumber(cellReference, out var position);
+        if (position == 0 || position == cellReference.Length ||
+            !int.TryParse(cellReference.Slice(position), out rowIndex))
             return false;
 
         rowIndex--;
@@ -368,7 +306,7 @@ public static class CellReferenceHelper
 
     /// <summary>
     /// 解析 Excel 单元格引用，仅输出列索引（跳过行号解析）。
-    /// 优化版本，用于只需要列索引的场景。
+    /// 超过列上限时输出第一个越界列号，不再扫描后续字符。
     /// </summary>
     /// <param name="cellReference">Excel 单元格引用</param>
     /// <param name="columnIndex">输出列索引（从0开始）</param>
@@ -376,38 +314,11 @@ public static class CellReferenceHelper
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static bool TryParseColumnIndex(ReadOnlySpan<char> cellReference, out int columnIndex)
     {
-        columnIndex = 0;
-
-        if (cellReference.IsEmpty)
-            return false;
-
-        var position = 0;
-
-        while (position < cellReference.Length)
-        {
-            var ch = cellReference[position];
-            if (ch is >= 'A' and <= 'Z')
-            {
-                columnIndex = columnIndex * 26 + (ch - 'A' + 1);
-                position++;
-            }
-            else if (ch is >= 'a' and <= 'z')
-            {
-                columnIndex = columnIndex * 26 + (ch - 'a' + 1);
-                position++;
-            }
-            else
-            {
-                break;
-            }
-            if (columnIndex > MaxColumnCount)
-                return false;
-        }
-
-        if (position == 0)
+        columnIndex = ReadColumnNumber(cellReference, out _, MaxColumnCount);
+        if (columnIndex is 0 or > MaxColumnCount)
             return false;
 
         columnIndex--;
-        return columnIndex >= 0 && columnIndex < MaxColumnCount;
+        return true;
     }
 }

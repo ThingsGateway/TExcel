@@ -2,6 +2,7 @@
 #pragma warning disable CA1849 // 当在异步方法中时，调用异步方法
 
 using System.Globalization;
+using System.Numerics;
 using System.Reflection;
 using System.Text;
 using System.Xml;
@@ -856,7 +857,7 @@ public sealed class ExcelReader : IExcelReader
             && underlyingType != typeof(byte) && underlyingType != typeof(short) && underlyingType != typeof(int)
             && underlyingType != typeof(long) && underlyingType != typeof(float) && underlyingType != typeof(double))
             return Convert.ChangeType(value, underlyingType, CultureInfo.InvariantCulture);
-        TryConvertValue(value, targetType, null, out var result);
+        TryConvertNonEmpty(value, underlyingType, out var result);
         return result;
     }
 
@@ -872,25 +873,23 @@ public sealed class ExcelReader : IExcelReader
         if (!string.IsNullOrEmpty(format))
         {
             var underlyingType = Nullable.GetUnderlyingType(targetType) ?? targetType;
-
-            if (underlyingType == typeof(DateTime))
-            {
-                if (DateTime.TryParseExact(value, format, CultureInfo.InvariantCulture, DateTimeStyles.None, out var dateTime))
-                    return dateTime;
-            }
-            else if (underlyingType == typeof(DateTimeOffset))
-            {
-                if (DateTimeOffset.TryParseExact(value, format, CultureInfo.InvariantCulture, DateTimeStyles.None, out var dateTimeOffset))
-                    return dateTimeOffset;
-            }
-            else if (underlyingType == typeof(TimeSpan))
-            {
-                if (TimeSpan.TryParseExact(value, format, CultureInfo.InvariantCulture, out var timeSpan))
-                    return timeSpan;
-            }
+            if (ParseExact(value, underlyingType, format) is { } formatted)
+                return formatted;
         }
 
         return ConvertValue(value, targetType);
+    }
+
+    /// <summary>按指定格式读取日期、带偏移的时间或时长，未匹配时由调用入口选择常规解析。</summary>
+    private static object? ParseExact(string value, Type type, string format)
+    {
+        if (type == typeof(DateTime) && DateTime.TryParseExact(value, format, CultureInfo.InvariantCulture, DateTimeStyles.None, out var dateTime))
+            return dateTime;
+        if (type == typeof(DateTimeOffset) && DateTimeOffset.TryParseExact(value, format, CultureInfo.InvariantCulture, DateTimeStyles.None, out var dateTimeOffset))
+            return dateTimeOffset;
+        if (type == typeof(TimeSpan) && TimeSpan.TryParseExact(value, format, CultureInfo.InvariantCulture, out var timeSpan))
+            return timeSpan;
+        return null;
     }
 
     /// <summary>
@@ -912,7 +911,32 @@ public sealed class ExcelReader : IExcelReader
         }
 
         var underlyingType = Nullable.GetUnderlyingType(targetType) ?? targetType;
+        if (!string.IsNullOrEmpty(format) && ParseExact(value, underlyingType, format) is { } formatted)
+        {
+            result = formatted;
+            return true;
+        }
+        return TryConvertNonEmpty(value, underlyingType, out result);
+    }
 
+    /// <summary>使用内置数值类型的解析结果，失败时写回该类型的零值并保留失败标记。</summary>
+    private static bool TryConvertNumber<T>(string value, NumberStyles styles, out object result)
+        where T : struct, INumberBase<T>
+    {
+        var success = T.TryParse(value, styles, CultureInfo.InvariantCulture, out var number);
+        result = number;
+        return success;
+    }
+
+    /// <summary>仅把工作簿支持的正数日期序列转换为未指定时区的日期。</summary>
+    private static DateTime? ReadOADate(string value) =>
+        double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var serial) && serial is > 0 and < 2958466
+            ? DateTime.FromOADate(serial)
+            : null;
+
+    /// <summary>按已解开的目标类型解析非空单元格，失败时保留默认值并向导入入口返回失败标记。</summary>
+    private static bool TryConvertNonEmpty(string value, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] Type underlyingType, out object? result)
+    {
         if (underlyingType == typeof(string))
         {
             result = value;
@@ -920,58 +944,24 @@ public sealed class ExcelReader : IExcelReader
         }
 
         if (underlyingType == typeof(int))
-        {
-            if (int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var intValue))
-            {
-                result = intValue;
-                return true;
-            }
-            result = 0;
-            return false;
-        }
-
+            return TryConvertNumber<int>(value, NumberStyles.Integer, out result);
         if (underlyingType == typeof(long))
-        {
-            if (long.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var longValue))
-            {
-                result = longValue;
-                return true;
-            }
-            result = 0L;
-            return false;
-        }
-
+            return TryConvertNumber<long>(value, NumberStyles.Integer, out result);
         if (underlyingType == typeof(short))
-        {
-            if (short.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var shortValue))
-            {
-                result = shortValue;
-                return true;
-            }
-            result = (short)0;
-            return false;
-        }
-
+            return TryConvertNumber<short>(value, NumberStyles.Integer, out result);
         if (underlyingType == typeof(byte))
-        {
-            if (byte.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var byteValue))
-            {
-                result = byteValue;
-                return true;
-            }
-            result = (byte)0;
-            return false;
-        }
+            return TryConvertNumber<byte>(value, NumberStyles.Integer, out result);
+        if (underlyingType == typeof(double))
+            return TryConvertNumber<double>(value, NumberStyles.Float, out result);
+        if (underlyingType == typeof(float))
+            return TryConvertNumber<float>(value, NumberStyles.Float, out result);
+        if (underlyingType == typeof(decimal))
+            return TryConvertNumber<decimal>(value, NumberStyles.Float, out result);
 
         if (underlyingType == typeof(char))
         {
-            if (value.Length > 0)
-            {
-                result = value[0];
-                return true;
-            }
-            result = '\0';
-            return false;
+            result = value[0];
+            return true;
         }
 
         if (underlyingType == typeof(byte[]))
@@ -988,131 +978,61 @@ public sealed class ExcelReader : IExcelReader
             }
         }
 
-        if (underlyingType == typeof(double))
-        {
-            if (double.TryParse(value, NumberStyles.Float | NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var doubleValue))
-            {
-                result = doubleValue;
-                return true;
-            }
-            result = 0.0;
-            return false;
-        }
-
-        if (underlyingType == typeof(float))
-        {
-            if (float.TryParse(value, NumberStyles.Float | NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var floatValue))
-            {
-                result = floatValue;
-                return true;
-            }
-            result = 0f;
-            return false;
-        }
-
-        if (underlyingType == typeof(decimal))
-        {
-            if (decimal.TryParse(value, NumberStyles.Float | NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var decimalValue))
-            {
-                result = decimalValue;
-                return true;
-            }
-            result = 0m;
-            return false;
-        }
-
         if (underlyingType == typeof(bool))
         {
-            if (bool.TryParse(value, out var boolValue))
-            {
-                result = boolValue;
-                return true;
-            }
-            if (value == "1" || value.Equals("true", StringComparison.OrdinalIgnoreCase))
+            if (value == "1")
             {
                 result = true;
                 return true;
             }
-            result = false;
-            return false;
+            var success = bool.TryParse(value, out var flag);
+            result = flag;
+            return success;
         }
 
         if (underlyingType == typeof(DateTime))
         {
-            if (!string.IsNullOrEmpty(format) && DateTime.TryParseExact(value, format, CultureInfo.InvariantCulture, DateTimeStyles.None, out var formattedDateTime))
+            if (ReadOADate(value) is { } date)
             {
-                result = formattedDateTime;
+                result = date;
                 return true;
             }
-            if (double.TryParse(value, NumberStyles.Float | NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var oleAutomationDate) && oleAutomationDate > 0 && oleAutomationDate < 2958466)
-            {
-                result = DateTime.FromOADate(oleAutomationDate);
-                return true;
-            }
-            if (DateTime.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.None, out var dateTime))
-            {
-                result = dateTime;
-                return true;
-            }
-            result = DateTime.MinValue;
-            return false;
+            var success = DateTime.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.None, out var dateTime);
+            result = dateTime;
+            return success;
         }
 
         if (underlyingType == typeof(DateTimeOffset))
         {
-            if (!string.IsNullOrEmpty(format) && DateTimeOffset.TryParseExact(value, format, CultureInfo.InvariantCulture, DateTimeStyles.None, out var formattedDateTimeOffset))
+            if (DateTimeOffset.TryParseExact(value, "O", CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var offset))
             {
-                result = formattedDateTimeOffset;
+                result = offset;
                 return true;
             }
-            if (DateTimeOffset.TryParseExact(value, "O", CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var dateTimeOffset))
+            if (ReadOADate(value) is { } date)
             {
-                result = dateTimeOffset;
+                result = new DateTimeOffset(date);
                 return true;
             }
-            if (double.TryParse(value, NumberStyles.Float | NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var oleAutomationDate) && oleAutomationDate > 0 && oleAutomationDate < 2958466)
-            {
-                result = new DateTimeOffset(DateTime.FromOADate(oleAutomationDate));
-                return true;
-            }
-            if (DateTimeOffset.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.None, out dateTimeOffset))
-            {
-                result = dateTimeOffset;
-                return true;
-            }
-            result = DateTimeOffset.MinValue;
-            return false;
+            var success = DateTimeOffset.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.None, out offset);
+            result = offset;
+            return success;
         }
 
         if (underlyingType == typeof(Guid))
         {
-            if (Guid.TryParse(value, out var guidValue))
-            {
-                result = guidValue;
-                return true;
-            }
-            result = Guid.Empty;
-            return false;
+            var success = Guid.TryParse(value, out var guid);
+            result = guid;
+            return success;
         }
 
         if (underlyingType == typeof(TimeSpan))
         {
-            if (!string.IsNullOrEmpty(format))
-            {
-                if (TimeSpan.TryParseExact(value, format, CultureInfo.InvariantCulture, out var formattedTimeSpan))
-                {
-                    result = formattedTimeSpan;
-                    return true;
-                }
-            }
-            if (TimeSpan.TryParse(value, CultureInfo.InvariantCulture, out var timeSpan))
-            {
-                result = timeSpan;
-                return true;
-            }
-            result = TimeSpan.Zero;
-            return false;
+            var success = TimeSpan.TryParse(value, CultureInfo.InvariantCulture, out var duration);
+            result = duration;
+            return success;
         }
+
 
         if (underlyingType.IsEnum)
         {

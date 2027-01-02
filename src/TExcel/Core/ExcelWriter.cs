@@ -838,16 +838,9 @@ public sealed class ExcelWriter : IExcelWriter
         builder.Append("</definedNames>");
     }
 
-    /// <summary>
-    /// 内部方法：将强类型数据写入工作表
-    /// </summary>
-    /// <typeparam name="T">数据类型</typeparam>
-    /// <param name="data">数据集合</param>
-    /// <param name="columns">列信息</param>
-    /// <param name="sheetFileName">工作表文件名</param>
-    /// <param name="printHeader">是否写入标题行</param>
-    /// <param name="cancellationToken">取消令牌</param>
-    private void WriteSheetInternal<T>(IEnumerable<T> data, List<(string Name, PropertyInfo Property, int Order, string? Format)> columns, string sheetFileName, bool printHeader, CancellationToken cancellationToken)
+    /// <summary>结束上一张表，打开新工作表的写入流，并准备首批 XML。</summary>
+    [MemberNotNull(nameof(_openSheetWriter), nameof(_openSheetStream))]
+    private StringBuilder OpenSheet(string sheetFileName, bool printHeader)
     {
         CloseOpenSheet();
         _openSheetFirstDataRow = printHeader ? 2 : 1;
@@ -859,23 +852,40 @@ public sealed class ExcelWriter : IExcelWriter
         var stringBuilder = new StringBuilder(BufferSize);
         stringBuilder.Append(Internal.OpenXmlConstants.XmlDeclaration);
         stringBuilder.Append(Internal.OpenXmlConstants.WorksheetStart);
+        return stringBuilder;
+    }
 
-        var rowIndex = 0;
+    /// <summary>强类型和投影列先验证列数，按声明顺序写入表头并返回数据起始行。</summary>
+    [MemberNotNull(nameof(_openSheetWriter), nameof(_openSheetStream))]
+    private (StringBuilder Builder, int RowIndex, int ColumnCount) OpenSheetWithColumns<TColumn>(
+        string sheetFileName, bool printHeader, IReadOnlyList<TColumn> columns, Func<TColumn, string> getName)
+    {
+        var builder = OpenSheet(sheetFileName, printHeader);
         var columnCount = columns.Count;
         ValidateColumnCount(columnCount);
-
         if (printHeader)
         {
-            AppendRowStart(stringBuilder, rowIndex);
+            AppendRowStart(builder, 0);
             for (var col = 0; col < columnCount; col++)
-            {
-                var columnName = columns[col].Name;
-                var stringIndex = _sharedStrings.GetOrAdd(columnName);
-                AppendSharedStringCell(stringBuilder, rowIndex, col, stringIndex);
-            }
-            AppendRowEnd(stringBuilder);
-            rowIndex++;
+                AppendSharedStringCell(builder, 0, col, _sharedStrings.GetOrAdd(getName(columns[col])));
+            AppendRowEnd(builder);
         }
+        return (builder, printHeader ? 1 : 0, columnCount);
+    }
+
+    /// <summary>
+    /// 内部方法：将强类型数据写入工作表
+    /// </summary>
+    /// <typeparam name="T">数据类型</typeparam>
+    /// <param name="data">数据集合</param>
+    /// <param name="columns">列信息</param>
+    /// <param name="sheetFileName">工作表文件名</param>
+    /// <param name="printHeader">是否写入标题行</param>
+    /// <param name="cancellationToken">取消令牌</param>
+    private void WriteSheetInternal<T>(IEnumerable<T> data, List<(string Name, PropertyInfo Property, int Order, string? Format)> columns, string sheetFileName, bool printHeader, CancellationToken cancellationToken)
+    {
+        var (stringBuilder, rowIndex, columnCount) = OpenSheetWithColumns(
+            sheetFileName, printHeader, columns, static column => column.Name);
 
         var batchCount = 0;
         foreach (var item in data)
@@ -915,33 +925,8 @@ public sealed class ExcelWriter : IExcelWriter
     /// <param name="cancellationToken">取消令牌</param>
     private async ValueTask WriteSheetInternalAsync<T>(IEnumerable<T> data, List<(string Name, PropertyInfo Property, int Order, string? Format)> columns, string sheetFileName, bool printHeader, CancellationToken cancellationToken)
     {
-        CloseOpenSheet();
-        _openSheetFirstDataRow = printHeader ? 2 : 1;
-
-        var entry = _zipArchive!.CreateEntry("xl/worksheets/" + sheetFileName, OpenXmlConstants.EntryCompression);
-        _openSheetStream = entry.Open();
-        _openSheetWriter = new StreamWriter(_openSheetStream, Encoding.UTF8, BufferSize, true);
-
-        var stringBuilder = new StringBuilder(BufferSize);
-        stringBuilder.Append(Internal.OpenXmlConstants.XmlDeclaration);
-        stringBuilder.Append(Internal.OpenXmlConstants.WorksheetStart);
-
-        var rowIndex = 0;
-        var columnCount = columns.Count;
-        ValidateColumnCount(columnCount);
-
-        if (printHeader)
-        {
-            AppendRowStart(stringBuilder, rowIndex);
-            for (var col = 0; col < columnCount; col++)
-            {
-                var columnName = columns[col].Name;
-                var stringIndex = _sharedStrings.GetOrAdd(columnName);
-                AppendSharedStringCell(stringBuilder, rowIndex, col, stringIndex);
-            }
-            AppendRowEnd(stringBuilder);
-            rowIndex++;
-        }
+        var (stringBuilder, rowIndex, columnCount) = OpenSheetWithColumns(
+            sheetFileName, printHeader, columns, static column => column.Name);
 
         var batchCount = 0;
         foreach (var item in data)
@@ -981,33 +966,8 @@ public sealed class ExcelWriter : IExcelWriter
     /// <param name="cancellationToken">取消令牌</param>
     private async ValueTask WriteSheetInternalAsync<T>(IAsyncEnumerable<T> data, List<(string Name, PropertyInfo Property, int Order, string? Format)> columns, string sheetFileName, bool printHeader, CancellationToken cancellationToken)
     {
-        CloseOpenSheet();
-        _openSheetFirstDataRow = printHeader ? 2 : 1;
-
-        var entry = _zipArchive!.CreateEntry("xl/worksheets/" + sheetFileName, OpenXmlConstants.EntryCompression);
-        _openSheetStream = entry.Open();
-        _openSheetWriter = new StreamWriter(_openSheetStream, Encoding.UTF8, BufferSize, true);
-
-        var stringBuilder = new StringBuilder(BufferSize);
-        stringBuilder.Append(Internal.OpenXmlConstants.XmlDeclaration);
-        stringBuilder.Append(Internal.OpenXmlConstants.WorksheetStart);
-
-        var rowIndex = 0;
-        var columnCount = columns.Count;
-        ValidateColumnCount(columnCount);
-
-        if (printHeader)
-        {
-            AppendRowStart(stringBuilder, rowIndex);
-            for (var col = 0; col < columnCount; col++)
-            {
-                var columnName = columns[col].Name;
-                var stringIndex = _sharedStrings.GetOrAdd(columnName);
-                AppendSharedStringCell(stringBuilder, rowIndex, col, stringIndex);
-            }
-            AppendRowEnd(stringBuilder);
-            rowIndex++;
-        }
+        var (stringBuilder, rowIndex, columnCount) = OpenSheetWithColumns(
+            sheetFileName, printHeader, columns, static column => column.Name);
 
         var batchCount = 0;
         await foreach (var item in data.WithCancellation(cancellationToken).ConfigureAwait(false))
@@ -1038,28 +998,8 @@ public sealed class ExcelWriter : IExcelWriter
         IReadOnlyList<(string Name, Func<T, object?> Getter)> columns,
         string sheetFileName, bool printHeader, CancellationToken cancellationToken)
     {
-        CloseOpenSheet();
-        _openSheetFirstDataRow = printHeader ? 2 : 1;
-
-        var entry = _zipArchive!.CreateEntry("xl/worksheets/" + sheetFileName, OpenXmlConstants.EntryCompression);
-        _openSheetStream = entry.Open();
-        _openSheetWriter = new StreamWriter(_openSheetStream, Encoding.UTF8, BufferSize, true);
-
-        var stringBuilder = new StringBuilder(BufferSize);
-        stringBuilder.Append(Internal.OpenXmlConstants.XmlDeclaration);
-        stringBuilder.Append(Internal.OpenXmlConstants.WorksheetStart);
-
-        var rowIndex = 0;
-        var columnCount = columns.Count;
-        ValidateColumnCount(columnCount);
-        if (printHeader)
-        {
-            AppendRowStart(stringBuilder, rowIndex);
-            for (var col = 0; col < columnCount; col++)
-                AppendSharedStringCell(stringBuilder, rowIndex, col, _sharedStrings.GetOrAdd(columns[col].Name));
-            AppendRowEnd(stringBuilder);
-            rowIndex++;
-        }
+        var (stringBuilder, rowIndex, columnCount) = OpenSheetWithColumns(
+            sheetFileName, printHeader, columns, static column => column.Name);
 
         var batchCount = 0;
         foreach (var item in data)
@@ -1088,28 +1028,8 @@ public sealed class ExcelWriter : IExcelWriter
         IReadOnlyList<(string Name, Func<T, object?> Getter)> columns,
         string sheetFileName, bool printHeader, CancellationToken cancellationToken)
     {
-        CloseOpenSheet();
-        _openSheetFirstDataRow = printHeader ? 2 : 1;
-
-        var entry = _zipArchive!.CreateEntry("xl/worksheets/" + sheetFileName, OpenXmlConstants.EntryCompression);
-        _openSheetStream = entry.Open();
-        _openSheetWriter = new StreamWriter(_openSheetStream, Encoding.UTF8, BufferSize, true);
-
-        var stringBuilder = new StringBuilder(BufferSize);
-        stringBuilder.Append(Internal.OpenXmlConstants.XmlDeclaration);
-        stringBuilder.Append(Internal.OpenXmlConstants.WorksheetStart);
-
-        var rowIndex = 0;
-        var columnCount = columns.Count;
-        ValidateColumnCount(columnCount);
-        if (printHeader)
-        {
-            AppendRowStart(stringBuilder, rowIndex);
-            for (var col = 0; col < columnCount; col++)
-                AppendSharedStringCell(stringBuilder, rowIndex, col, _sharedStrings.GetOrAdd(columns[col].Name));
-            AppendRowEnd(stringBuilder);
-            rowIndex++;
-        }
+        var (stringBuilder, rowIndex, columnCount) = OpenSheetWithColumns(
+            sheetFileName, printHeader, columns, static column => column.Name);
 
         var batchCount = 0;
         await foreach (var item in data.WithCancellation(cancellationToken).ConfigureAwait(false))
@@ -1142,16 +1062,7 @@ public sealed class ExcelWriter : IExcelWriter
     /// <param name="cancellationToken">取消令牌</param>
     private void WriteDictionarySheetInternal(IEnumerable<IDictionary<string, object?>> data, string sheetFileName, bool printHeader, CancellationToken cancellationToken)
     {
-        CloseOpenSheet();
-        _openSheetFirstDataRow = printHeader ? 2 : 1;
-
-        var entry = _zipArchive!.CreateEntry("xl/worksheets/" + sheetFileName, OpenXmlConstants.EntryCompression);
-        _openSheetStream = entry.Open();
-        _openSheetWriter = new StreamWriter(_openSheetStream, Encoding.UTF8, BufferSize, true);
-
-        var stringBuilder = new StringBuilder(BufferSize);
-        stringBuilder.Append(Internal.OpenXmlConstants.XmlDeclaration);
-        stringBuilder.Append(Internal.OpenXmlConstants.WorksheetStart);
+        var stringBuilder = OpenSheet(sheetFileName, printHeader);
 
         var rowIndex = 0;
         string[]? columnNames = null;
@@ -1164,18 +1075,11 @@ public sealed class ExcelWriter : IExcelWriter
             if (columnNames == null)
             {
                 columnNames = row.Keys.ToArray();
-                var columnCount = columnNames.Length;
-                ValidateColumnCount(columnCount);
+                ValidateColumnCount(columnNames.Length);
 
                 if (printHeader)
                 {
-                    AppendRowStart(stringBuilder, rowIndex);
-                    for (var col = 0; col < columnCount; col++)
-                    {
-                        var stringIndex = _sharedStrings.GetOrAdd(columnNames[col]);
-                        AppendSharedStringCell(stringBuilder, rowIndex, col, stringIndex);
-                    }
-                    AppendRowEnd(stringBuilder);
+                    AppendHeader(stringBuilder, rowIndex, columnNames);
                     rowIndex++;
                 }
             }
@@ -1211,16 +1115,7 @@ public sealed class ExcelWriter : IExcelWriter
     /// <param name="cancellationToken">取消令牌</param>
     private async ValueTask WriteDictionarySheetInternalAsync(IEnumerable<IDictionary<string, object?>> data, string sheetFileName, bool printHeader, CancellationToken cancellationToken)
     {
-        CloseOpenSheet();
-        _openSheetFirstDataRow = printHeader ? 2 : 1;
-
-        var entry = _zipArchive!.CreateEntry("xl/worksheets/" + sheetFileName, OpenXmlConstants.EntryCompression);
-        _openSheetStream = entry.Open();
-        _openSheetWriter = new StreamWriter(_openSheetStream, Encoding.UTF8, BufferSize, true);
-
-        var stringBuilder = new StringBuilder(BufferSize);
-        stringBuilder.Append(Internal.OpenXmlConstants.XmlDeclaration);
-        stringBuilder.Append(Internal.OpenXmlConstants.WorksheetStart);
+        var stringBuilder = OpenSheet(sheetFileName, printHeader);
 
         var rowIndex = 0;
         string[]? columnNames = null;
@@ -1233,18 +1128,11 @@ public sealed class ExcelWriter : IExcelWriter
             if (columnNames == null)
             {
                 columnNames = row.Keys.ToArray();
-                var columnCount = columnNames.Length;
-                ValidateColumnCount(columnCount);
+                ValidateColumnCount(columnNames.Length);
 
                 if (printHeader)
                 {
-                    AppendRowStart(stringBuilder, rowIndex);
-                    for (var col = 0; col < columnCount; col++)
-                    {
-                        var stringIndex = _sharedStrings.GetOrAdd(columnNames[col]);
-                        AppendSharedStringCell(stringBuilder, rowIndex, col, stringIndex);
-                    }
-                    AppendRowEnd(stringBuilder);
+                    AppendHeader(stringBuilder, rowIndex, columnNames);
                     rowIndex++;
                 }
             }
@@ -1280,16 +1168,7 @@ public sealed class ExcelWriter : IExcelWriter
     /// <param name="cancellationToken">取消令牌</param>
     private async ValueTask WriteDictionarySheetInternalAsync(IAsyncEnumerable<IDictionary<string, object?>> data, string sheetFileName, bool printHeader, CancellationToken cancellationToken)
     {
-        CloseOpenSheet();
-        _openSheetFirstDataRow = printHeader ? 2 : 1;
-
-        var entry = _zipArchive!.CreateEntry("xl/worksheets/" + sheetFileName, OpenXmlConstants.EntryCompression);
-        _openSheetStream = entry.Open();
-        _openSheetWriter = new StreamWriter(_openSheetStream, Encoding.UTF8, BufferSize, true);
-
-        var stringBuilder = new StringBuilder(BufferSize);
-        stringBuilder.Append(Internal.OpenXmlConstants.XmlDeclaration);
-        stringBuilder.Append(Internal.OpenXmlConstants.WorksheetStart);
+        var stringBuilder = OpenSheet(sheetFileName, printHeader);
 
         var rowIndex = 0;
         string[]? columnNames = null;
@@ -1300,18 +1179,11 @@ public sealed class ExcelWriter : IExcelWriter
             if (columnNames == null)
             {
                 columnNames = row.Keys.ToArray();
-                var columnCount = columnNames.Length;
-                ValidateColumnCount(columnCount);
+                ValidateColumnCount(columnNames.Length);
 
                 if (printHeader)
                 {
-                    AppendRowStart(stringBuilder, rowIndex);
-                    for (var col = 0; col < columnCount; col++)
-                    {
-                        var stringIndex = _sharedStrings.GetOrAdd(columnNames[col]);
-                        AppendSharedStringCell(stringBuilder, rowIndex, col, stringIndex);
-                    }
-                    AppendRowEnd(stringBuilder);
+                    AppendHeader(stringBuilder, rowIndex, columnNames);
                     rowIndex++;
                 }
             }
@@ -1347,16 +1219,7 @@ public sealed class ExcelWriter : IExcelWriter
     /// <param name="cancellationToken">取消令牌</param>
     private void WriteColumnsSheetInternal(IDictionary<string, IEnumerable<object?>> columns, string sheetFileName, bool printHeader, CancellationToken cancellationToken)
     {
-        CloseOpenSheet();
-        _openSheetFirstDataRow = printHeader ? 2 : 1;
-
-        var entry = _zipArchive!.CreateEntry("xl/worksheets/" + sheetFileName, OpenXmlConstants.EntryCompression);
-        _openSheetStream = entry.Open();
-        _openSheetWriter = new StreamWriter(_openSheetStream, Encoding.UTF8, BufferSize, true);
-
-        var stringBuilder = new StringBuilder(BufferSize);
-        stringBuilder.Append(Internal.OpenXmlConstants.XmlDeclaration);
-        stringBuilder.Append(Internal.OpenXmlConstants.WorksheetStart);
+        var stringBuilder = OpenSheet(sheetFileName, printHeader);
 
         var columnNames = columns.Keys.ToArray();
         var columnCount = columnNames.Length;
@@ -1379,13 +1242,7 @@ public sealed class ExcelWriter : IExcelWriter
 
             if (printHeader)
             {
-                AppendRowStart(stringBuilder, rowIndex);
-                for (var col = 0; col < columnCount; col++)
-                {
-                    var stringIndex = _sharedStrings.GetOrAdd(columnNames[col]);
-                    AppendSharedStringCell(stringBuilder, rowIndex, col, stringIndex);
-                }
-                AppendRowEnd(stringBuilder);
+                AppendHeader(stringBuilder, rowIndex, columnNames);
                 rowIndex++;
             }
 
@@ -1440,16 +1297,7 @@ public sealed class ExcelWriter : IExcelWriter
     /// <param name="cancellationToken">取消令牌</param>
     private async ValueTask WriteColumnsSheetInternalAsync(IDictionary<string, IEnumerable<object?>> columns, string sheetFileName, bool printHeader, CancellationToken cancellationToken)
     {
-        CloseOpenSheet();
-        _openSheetFirstDataRow = printHeader ? 2 : 1;
-
-        var entry = _zipArchive!.CreateEntry("xl/worksheets/" + sheetFileName, OpenXmlConstants.EntryCompression);
-        _openSheetStream = entry.Open();
-        _openSheetWriter = new StreamWriter(_openSheetStream, Encoding.UTF8, BufferSize, true);
-
-        var stringBuilder = new StringBuilder(BufferSize);
-        stringBuilder.Append(Internal.OpenXmlConstants.XmlDeclaration);
-        stringBuilder.Append(Internal.OpenXmlConstants.WorksheetStart);
+        var stringBuilder = OpenSheet(sheetFileName, printHeader);
 
         var columnNames = columns.Keys.ToArray();
         var columnCount = columnNames.Length;
@@ -1472,13 +1320,7 @@ public sealed class ExcelWriter : IExcelWriter
 
             if (printHeader)
             {
-                AppendRowStart(stringBuilder, rowIndex);
-                for (var col = 0; col < columnCount; col++)
-                {
-                    var stringIndex = _sharedStrings.GetOrAdd(columnNames[col]);
-                    AppendSharedStringCell(stringBuilder, rowIndex, col, stringIndex);
-                }
-                AppendRowEnd(stringBuilder);
+                AppendHeader(stringBuilder, rowIndex, columnNames);
                 rowIndex++;
             }
 
@@ -1807,6 +1649,15 @@ public sealed class ExcelWriter : IExcelWriter
         await stream.WriteAsync(content).ConfigureAwait(false);
     }
 
+    /// <summary>按首行键或列集合的顺序写入表头，数据行从调用方维护的下一行开始。</summary>
+    private void AppendHeader(StringBuilder sb, int rowIndex, string[] columnNames)
+    {
+        AppendRowStart(sb, rowIndex);
+        for (var col = 0; col < columnNames.Length; col++)
+            AppendSharedStringCell(sb, rowIndex, col, _sharedStrings.GetOrAdd(columnNames[col]));
+        AppendRowEnd(sb);
+    }
+
     /// <summary>
     /// 追加行开始标签
     /// </summary>
@@ -1854,7 +1705,7 @@ public sealed class ExcelWriter : IExcelWriter
     /// <param name="format">格式字符串，用于控制 DateTime/DateTimeOffset/TimeSpan 的输出格式</param>
     private void AppendCellValue(StringBuilder sb, int rowIndex, int columnIndex, object? value, string? format = null)
     {
-        if (value == null || value == DBNull.Value)
+        if (value == null || value == DBNull.Value || value is "")
         {
             sb.Append(Internal.OpenXmlConstants.CellStartPrefix);
             Internal.CellReferenceHelper.AppendCellReference(sb, rowIndex, columnIndex);
@@ -1864,22 +1715,9 @@ public sealed class ExcelWriter : IExcelWriter
 
         var type = value.GetType();
 
-        if (type == typeof(string))
+        if (value is string stringValue)
         {
-            var stringValue = (string)value;
-            if (string.IsNullOrEmpty(stringValue))
-            {
-                sb.Append(Internal.OpenXmlConstants.CellStartPrefix);
-                Internal.CellReferenceHelper.AppendCellReference(sb, rowIndex, columnIndex);
-                sb.Append(Internal.OpenXmlConstants.CellEmptyEnd);
-            }
-            else
-            {
-                var stringIndex = _sharedStrings.GetOrAdd(stringValue);
-                sb.Append(Internal.OpenXmlConstants.CellStartPrefix);
-                Internal.CellReferenceHelper.AppendCellReference(sb, rowIndex, columnIndex);
-                sb.Append(Internal.OpenXmlConstants.CellSharedStringMiddle).Append(stringIndex).Append(Internal.OpenXmlConstants.CellValueEnd);
-            }
+            AppendSharedStringCell(sb, rowIndex, columnIndex, _sharedStrings.GetOrAdd(stringValue));
         }
         else if (type == typeof(int) || type == typeof(long) || type == typeof(short) || type == typeof(byte) ||
                  type == typeof(uint) || type == typeof(ulong) || type == typeof(ushort) || type == typeof(sbyte))
@@ -1893,10 +1731,7 @@ public sealed class ExcelWriter : IExcelWriter
             var doubleValue = Convert.ToDouble(value);
             if (double.IsNaN(doubleValue) || double.IsInfinity(doubleValue))
             {
-                var stringIndex = _sharedStrings.GetOrAdd(value.ToString()!);
-                sb.Append(Internal.OpenXmlConstants.CellStartPrefix);
-                Internal.CellReferenceHelper.AppendCellReference(sb, rowIndex, columnIndex);
-                sb.Append(Internal.OpenXmlConstants.CellSharedStringMiddle).Append(stringIndex).Append(Internal.OpenXmlConstants.CellValueEnd);
+                AppendSharedStringCell(sb, rowIndex, columnIndex, _sharedStrings.GetOrAdd(value.ToString()!));
             }
             else
             {
@@ -1910,10 +1745,7 @@ public sealed class ExcelWriter : IExcelWriter
             var decValue = (decimal)value;
             if (decValue == decimal.MaxValue || decValue == decimal.MinValue)
             {
-                var stringIndex = _sharedStrings.GetOrAdd(decValue.ToString(CultureInfo.InvariantCulture));
-                sb.Append(Internal.OpenXmlConstants.CellStartPrefix);
-                Internal.CellReferenceHelper.AppendCellReference(sb, rowIndex, columnIndex);
-                sb.Append(Internal.OpenXmlConstants.CellSharedStringMiddle).Append(stringIndex).Append(Internal.OpenXmlConstants.CellValueEnd);
+                AppendSharedStringCell(sb, rowIndex, columnIndex, _sharedStrings.GetOrAdd(decValue.ToString(CultureInfo.InvariantCulture)));
             }
             else
             {
@@ -1931,10 +1763,7 @@ public sealed class ExcelWriter : IExcelWriter
         else if (type == typeof(char))
         {
             var charValue = (char)value;
-            var stringIndex = _sharedStrings.GetOrAdd(charValue.ToString());
-            sb.Append(Internal.OpenXmlConstants.CellStartPrefix);
-            Internal.CellReferenceHelper.AppendCellReference(sb, rowIndex, columnIndex);
-            sb.Append(Internal.OpenXmlConstants.CellSharedStringMiddle).Append(stringIndex).Append(Internal.OpenXmlConstants.CellValueEnd);
+            AppendSharedStringCell(sb, rowIndex, columnIndex, _sharedStrings.GetOrAdd(charValue.ToString()));
         }
         else if (type == typeof(DateTime))
         {
@@ -1961,10 +1790,7 @@ public sealed class ExcelWriter : IExcelWriter
             }
             if (!string.IsNullOrEmpty(format))
             {
-                var stringIndex = _sharedStrings.GetOrAdd(dateTime.ToString(format, CultureInfo.InvariantCulture));
-                sb.Append(Internal.OpenXmlConstants.CellStartPrefix);
-                Internal.CellReferenceHelper.AppendCellReference(sb, rowIndex, columnIndex);
-                sb.Append(Internal.OpenXmlConstants.CellSharedStringMiddle).Append(stringIndex).Append(Internal.OpenXmlConstants.CellValueEnd);
+                AppendSharedStringCell(sb, rowIndex, columnIndex, _sharedStrings.GetOrAdd(dateTime.ToString(format, CultureInfo.InvariantCulture)));
             }
             else
             {
@@ -1980,35 +1806,23 @@ public sealed class ExcelWriter : IExcelWriter
             if (NamedTimeZone != null)
                 dateTimeOffset = TimeZoneInfo.ConvertTime(dateTimeOffset, NamedTimeZone);
             var formatted = !string.IsNullOrEmpty(format) ? dateTimeOffset.ToString(format, CultureInfo.InvariantCulture) : dateTimeOffset.ToString("O");
-            var stringIndex = _sharedStrings.GetOrAdd(formatted);
-            sb.Append(Internal.OpenXmlConstants.CellStartPrefix);
-            Internal.CellReferenceHelper.AppendCellReference(sb, rowIndex, columnIndex);
-            sb.Append(Internal.OpenXmlConstants.CellSharedStringMiddle).Append(stringIndex).Append(Internal.OpenXmlConstants.CellValueEnd);
+            AppendSharedStringCell(sb, rowIndex, columnIndex, _sharedStrings.GetOrAdd(formatted));
         }
         else if (type == typeof(TimeSpan))
         {
             var timeSpan = (TimeSpan)value;
             var formatted = !string.IsNullOrEmpty(format) ? timeSpan.ToString(format, CultureInfo.InvariantCulture) : timeSpan.ToString();
-            var stringIndex = _sharedStrings.GetOrAdd(formatted);
-            sb.Append(Internal.OpenXmlConstants.CellStartPrefix);
-            Internal.CellReferenceHelper.AppendCellReference(sb, rowIndex, columnIndex);
-            sb.Append(Internal.OpenXmlConstants.CellSharedStringMiddle).Append(stringIndex).Append(Internal.OpenXmlConstants.CellValueEnd);
+            AppendSharedStringCell(sb, rowIndex, columnIndex, _sharedStrings.GetOrAdd(formatted));
         }
         else if (type == typeof(Guid))
         {
-            var stringIndex = _sharedStrings.GetOrAdd(value.ToString()!);
-            sb.Append(Internal.OpenXmlConstants.CellStartPrefix);
-            Internal.CellReferenceHelper.AppendCellReference(sb, rowIndex, columnIndex);
-            sb.Append(Internal.OpenXmlConstants.CellSharedStringMiddle).Append(stringIndex).Append(Internal.OpenXmlConstants.CellValueEnd);
+            AppendSharedStringCell(sb, rowIndex, columnIndex, _sharedStrings.GetOrAdd(value.ToString()!));
         }
         else if (type == typeof(byte[]))
         {
             var bytes = (byte[])value;
             var base64 = Convert.ToBase64String(bytes);
-            var stringIndex = _sharedStrings.GetOrAdd(base64);
-            sb.Append(Internal.OpenXmlConstants.CellStartPrefix);
-            Internal.CellReferenceHelper.AppendCellReference(sb, rowIndex, columnIndex);
-            sb.Append(Internal.OpenXmlConstants.CellSharedStringMiddle).Append(stringIndex).Append(Internal.OpenXmlConstants.CellValueEnd);
+            AppendSharedStringCell(sb, rowIndex, columnIndex, _sharedStrings.GetOrAdd(base64));
         }
         else if (type.IsEnum)
         {
@@ -2017,17 +1831,11 @@ public sealed class ExcelWriter : IExcelWriter
         else if (!Excel.SupportExcel(type))
         {
             var json = value.ToSystemTextJsonString() ?? string.Empty;
-            var stringIndex = _sharedStrings.GetOrAdd(json);
-            sb.Append(Internal.OpenXmlConstants.CellStartPrefix);
-            Internal.CellReferenceHelper.AppendCellReference(sb, rowIndex, columnIndex);
-            sb.Append(Internal.OpenXmlConstants.CellSharedStringMiddle).Append(stringIndex).Append(Internal.OpenXmlConstants.CellValueEnd);
+            AppendSharedStringCell(sb, rowIndex, columnIndex, _sharedStrings.GetOrAdd(json));
         }
         else
         {
-            var stringIndex = _sharedStrings.GetOrAdd(value.ToString() ?? string.Empty);
-            sb.Append(Internal.OpenXmlConstants.CellStartPrefix);
-            Internal.CellReferenceHelper.AppendCellReference(sb, rowIndex, columnIndex);
-            sb.Append(Internal.OpenXmlConstants.CellSharedStringMiddle).Append(stringIndex).Append(Internal.OpenXmlConstants.CellValueEnd);
+            AppendSharedStringCell(sb, rowIndex, columnIndex, _sharedStrings.GetOrAdd(value.ToString() ?? string.Empty));
         }
     }
 
